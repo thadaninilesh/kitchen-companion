@@ -1,0 +1,18 @@
+{
+  "name": "Family Kitchen Planner",
+  "short_name": "Kitchen App",
+  "description": "Healthy Indian meal planning synced across family homes",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f7f5f0",
+  "theme_color": "#2f6b4f",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

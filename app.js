@@ -43,7 +43,11 @@ const googleProvider = new GoogleAuthProvider();
 setPersistence(auth, browserLocalPersistence).catch(console.error);
 
 const MAX_MEMBERS_PER_HOME = 10;
-const GEMINI_MODELS = ["gemini-4-hydrogen", "gemini-helium", "gemini-3.8-flash", "gemini-3.5-flash-lite"];
+const GEMINI_MODELS = [
+  { id: "gemini-3.5-flash-lite", thinking: "minimal" },
+  { id: "gemini-helium", thinking: "minimal" },
+  { id: "gemini-4-hydrogen", thinking: "low" }
+];
 
 const APPLIANCE_LIST = [
   { id: "gas_stove", label: "🔥 Gas Stove / Burners" },

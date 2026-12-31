@@ -164,101 +164,185 @@
       <!-- COOK / AI CHEF TAB -->
       <main id="tab-cook" class="tab-content hidden">
         <section class="card chef-banner">
-          <div class="section-header" style="margin-bottom:4px;">
+          <div class="section-header" style="margin-bottom:8px;">
             <div>
               <h3>AI Home Chef</h3>
               <p id="chef-context-line" class="muted small" style="margin:0;">Using appliances from My Home</p>
             </div>
             <span class="save-badge">No Maida</span>
           </div>
+
+          <!-- Mode Switcher -->
+          <div class="tabs-inline" style="margin-bottom:0;">
+            <button id="mode-by-ingredients" class="tab-pill active" type="button">🥗 From Ingredients</button>
+            <button id="mode-by-dish" class="tab-pill" type="button">📖 Specific Dish</button>
+          </div>
+
           <div id="chef-missing-key-alert" class="key-alert hidden">
             <span>Add your free Gemini API key to activate recipe generation.</span>
             <button id="btn-goto-key" class="btn btn-primary btn-sm" type="button">Add Key in Profile</button>
           </div>
         </section>
 
-        <!-- Step 1: Ingredients & Spices Checklist + Search -->
-        <section class="card">
-          <div class="section-header">
+        <!-- MODE A: FROM INGREDIENTS -->
+        <div id="cook-panel-ingredients" class="stack">
+          <section class="card">
+            <div class="section-header">
+              <div>
+                <h3>1. Ingredients & Spices</h3>
+                <p class="muted small" style="margin:0;">
+                  <strong id="selected-ing-count">0</strong> selected • Synced to <span id="ing-home-name">this home</span>
+                </p>
+              </div>
+              <div class="row-actions" style="flex:0;">
+                <button id="btn-basic-masala" class="btn btn-chip" type="button">+ Basic Spices</button>
+                <button id="btn-clear-ing" class="btn btn-chip" type="button">Clear</button>
+              </div>
+            </div>
+
+            <div class="search-row">
+              <input id="ing-search" type="search" placeholder="Search ingredients or spices (e.g. paneer, chana, jeera...)" />
+            </div>
+
+            <div class="custom-ing-row">
+              <input id="custom-ing-input" type="text" placeholder="Add item not in list (e.g. soya chunks)" />
+              <button id="btn-add-custom-ing" class="btn btn-secondary btn-sm" type="button">+ Add</button>
+            </div>
+
+            <div id="selected-ing-preview" class="selected-tags hidden"></div>
+            <div id="ingredients-browser" class="ingredients-browser"></div>
+          </section>
+
+          <section class="card stack">
+            <h3>2. Meal Preferences</h3>
+
             <div>
-              <h3>1. Ingredients & Spices</h3>
+              <span class="field-label">Meal Type</span>
+              <div id="opt-meal-type" class="seg-grid-4">
+                <button type="button" class="seg-btn active" data-val="Breakfast">Breakfast</button>
+                <button type="button" class="seg-btn" data-val="Lunch">Lunch</button>
+                <button type="button" class="seg-btn" data-val="Snacks">Snacks</button>
+                <button type="button" class="seg-btn" data-val="Dinner">Dinner</button>
+              </div>
+            </div>
+
+            <div>
+              <span class="field-label">Meal Weight</span>
+              <div id="opt-meal-weight" class="seg-grid-2">
+                <button type="button" class="seg-btn active" data-val="Light Meal">Light Meal</button>
+                <button type="button" class="seg-btn" data-val="Complete Meal">Complete Meal</button>
+              </div>
+            </div>
+
+            <div>
+              <span class="field-label">Cooking Mode</span>
+              <div id="opt-prep-mode" class="seg-grid-2">
+                <button type="button" class="seg-btn active" data-val="Single Meal">Single Meal</button>
+                <button type="button" class="seg-btn" data-val="Bulk Meal Prep">Bulk Meal Prep</button>
+              </div>
+            </div>
+
+            <div>
+              <span class="field-label">Number of People <span class="muted small">(1.5 = 1 full + 1 light portion)</span></span>
+              <div id="opt-servings" class="servings-row">
+                <button type="button" class="srv-btn" data-val="1">1</button>
+                <button type="button" class="srv-btn active" data-val="1.5">1.5</button>
+                <button type="button" class="srv-btn" data-val="2">2</button>
+                <button type="button" class="srv-btn" data-val="2.5">2.5</button>
+                <button type="button" class="srv-btn" data-val="3">3</button>
+                <button type="button" class="srv-btn" data-val="4">4</button>
+                <button type="button" class="srv-btn" data-val="5">5</button>
+                <button type="button" class="srv-btn" data-val="6">6</button>
+              </div>
+            </div>
+
+            <label>
+              <span>Optional Craving / Note</span>
+              <input id="chef-note" type="text" placeholder="e.g. chilla pizza, high protein, crispy, less spicy..." />
+            </label>
+
+            <button id="btn-generate-recipe" class="btn btn-primary" type="button">
+              ✨ Suggest Home-Style Dish
+            </button>
+          </section>
+        </div>
+
+        <!-- MODE B: MAKE A SPECIFIC DISH -->
+        <div id="cook-panel-dish" class="stack hidden">
+          <section class="card stack">
+            <div>
+              <h3>1. What Dish Do You Want to Make?</h3>
               <p class="muted small" style="margin:0;">
-                <strong id="selected-ing-count">0</strong> selected • Synced to <span id="ing-home-name">this home</span>
+                Adapted for your Home’s appliances & healthy no-maida cooking.
               </p>
             </div>
-            <div class="row-actions" style="flex:0;">
-              <button id="btn-basic-masala" class="btn btn-chip" type="button">+ Basic Spices</button>
-              <button id="btn-clear-ing" class="btn btn-chip" type="button">Clear</button>
+            <form id="form-dish-lookup" class="custom-ing-row" style="margin:0;">
+              <input id="dish-query-input" type="text" required placeholder="e.g. Paneer Butter Masala, Chilla Pizza, Rajma..." />
+              <button id="btn-fetch-dish-ings" class="btn btn-primary btn-sm" type="submit">Check Items</button>
+            </form>
+          </section>
+
+          <section id="dish-ing-loading" class="card center-screen hidden" style="min-height:110px;">
+            <div class="spinner"></div>
+            <p class="muted small" style="margin:0;">Listing Must-Have & Optional ingredients...</p>
+          </section>
+
+          <section id="dish-ing-step2" class="card stack hidden">
+            <div>
+              <h3 id="dish-step2-title">2. Finalize Ingredients You Have</h3>
+              <p id="dish-swap-note" class="info-text hidden" style="margin:4px 0 0;"></p>
             </div>
-          </div>
 
-          <div class="search-row">
-            <input id="ing-search" type="search" placeholder="Search ingredients or spices (e.g. paneer, chana, jeera...)" />
-          </div>
-
-          <div class="custom-ing-row">
-            <input id="custom-ing-input" type="text" placeholder="Add item not in list (e.g. soya chunks)" />
-            <button id="btn-add-custom-ing" class="btn btn-secondary btn-sm" type="button">+ Add</button>
-          </div>
-
-          <div id="selected-ing-preview" class="selected-tags hidden"></div>
-
-          <div id="ingredients-browser" class="ingredients-browser"></div>
-        </section>
-
-        <!-- Step 2: Meal Preferences -->
-        <section class="card stack">
-          <h3>2. Meal Preferences</h3>
-
-          <div>
-            <span class="field-label">Meal Type</span>
-            <div id="opt-meal-type" class="seg-grid-4">
-              <button type="button" class="seg-btn active" data-val="Breakfast">Breakfast</button>
-              <button type="button" class="seg-btn" data-val="Lunch">Lunch</button>
-              <button type="button" class="seg-btn" data-val="Snacks">Snacks</button>
-              <button type="button" class="seg-btn" data-val="Dinner">Dinner</button>
+            <div>
+              <div class="ing-group-label must-label">✅ Must-Have Ingredients <span class="muted small">(uncheck if missing)</span></div>
+              <div id="dish-must-list" class="checklist-grid"></div>
             </div>
-          </div>
 
-          <div>
-            <span class="field-label">Meal Weight</span>
-            <div id="opt-meal-weight" class="seg-grid-2">
-              <button type="button" class="seg-btn active" data-val="Light Meal">Light Meal</button>
-              <button type="button" class="seg-btn" data-val="Complete Meal">Complete Meal</button>
+            <div>
+              <div class="ing-group-label opt-label">✨ Optional / Flavor Boosters</div>
+              <div id="dish-opt-list" class="checklist-grid"></div>
             </div>
-          </div>
 
-          <div>
-            <span class="field-label">Cooking Mode</span>
-            <div id="opt-prep-mode" class="seg-grid-2">
-              <button type="button" class="seg-btn active" data-val="Single Meal">Single Meal</button>
-              <button type="button" class="seg-btn" data-val="Bulk Meal Prep">Bulk Meal Prep</button>
+            <div class="custom-ing-row" style="margin:0;">
+              <input id="dish-extra-input" type="text" placeholder="Add an extra ingredient you want in this dish" />
+              <button id="btn-dish-add-extra" class="btn btn-secondary btn-sm" type="button">+ Add</button>
             </div>
-          </div>
 
-          <div>
-            <span class="field-label">Number of People <span class="muted small">(1.5 = 1 full + 1 light portion)</span></span>
-            <div id="opt-servings" class="servings-row">
-              <button type="button" class="srv-btn" data-val="1">1</button>
-              <button type="button" class="srv-btn active" data-val="1.5">1.5</button>
-              <button type="button" class="srv-btn" data-val="2">2</button>
-              <button type="button" class="srv-btn" data-val="2.5">2.5</button>
-              <button type="button" class="srv-btn" data-val="3">3</button>
-              <button type="button" class="srv-btn" data-val="4">4</button>
-              <button type="button" class="srv-btn" data-val="5">5</button>
-              <button type="button" class="srv-btn" data-val="6">6</button>
+            <div>
+              <span class="field-label">Meal Weight</span>
+              <div id="dish-opt-meal-weight" class="seg-grid-2">
+                <button type="button" class="seg-btn active" data-val="Light Meal">Light Meal</button>
+                <button type="button" class="seg-btn" data-val="Complete Meal">Complete Meal</button>
+              </div>
             </div>
-          </div>
 
-          <label>
-            <span>Optional Craving / Note</span>
-            <input id="chef-note" type="text" placeholder="e.g. chilla pizza, high protein, crispy, less spicy..." />
-          </label>
+            <div>
+              <span class="field-label">Cooking Mode</span>
+              <div id="dish-opt-prep-mode" class="seg-grid-2">
+                <button type="button" class="seg-btn active" data-val="Single Meal">Single Meal</button>
+                <button type="button" class="seg-btn" data-val="Bulk Meal Prep">Bulk Meal Prep</button>
+              </div>
+            </div>
 
-          <button id="btn-generate-recipe" class="btn btn-primary" type="button">
-            ✨ Suggest Home-Style Dish
-          </button>
-        </section>
+            <div>
+              <span class="field-label">Number of People <span class="muted small">(1.5 = 1 full + 1 light portion)</span></span>
+              <div id="dish-opt-servings" class="servings-row">
+                <button type="button" class="srv-btn" data-val="1">1</button>
+                <button type="button" class="srv-btn active" data-val="1.5">1.5</button>
+                <button type="button" class="srv-btn" data-val="2">2</button>
+                <button type="button" class="srv-btn" data-val="2.5">2.5</button>
+                <button type="button" class="srv-btn" data-val="3">3</button>
+                <button type="button" class="srv-btn" data-val="4">4</button>
+                <button type="button" class="srv-btn" data-val="5">5</button>
+                <button type="button" class="srv-btn" data-val="6">6</button>
+              </div>
+            </div>
+
+            <button id="btn-generate-from-dish" class="btn btn-primary" type="button">
+              👨‍🍳 Generate Final Recipe
+            </button>
+          </section>
+        </div>
 
         <!-- AI Loading State -->
         <section id="recipe-loading" class="card center-screen hidden" style="min-height:140px;">

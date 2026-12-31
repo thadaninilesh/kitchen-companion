@@ -43,6 +43,8 @@ const googleProvider = new GoogleAuthProvider();
 setPersistence(auth, browserLocalPersistence).catch(console.error);
 
 const MAX_MEMBERS_PER_HOME = 10;
+
+// Fastest Gemini Free-Tier Models first (via /v1beta/interactions)
 const GEMINI_MODELS = [
   { id: "gemini-3.5-flash-lite", thinking: "minimal" },
   { id: "gemini-helium", thinking: "minimal" },
@@ -148,7 +150,7 @@ const state = {
   unsubFavs: null,
   authMode: "login",
   deferredInstallPrompt: null,
-  cookMode: "ingredients", // "ingredients" | "dish"
+  cookMode: "ingredients",
   selectedIngredients: new Set(),
   customIngredients: [],
   ingSearch: "",
@@ -159,7 +161,6 @@ const state = {
   lastRecipe: null,
   recentDishNames: [],
   variantIndex: 0,
-  // Specific Dish state
   dishQuery: "",
   dishMustItems: [],
   dishOptItems: [],
@@ -181,7 +182,21 @@ function isValidPhone(phone) {
 }
 
 function containsMaida(text) {
-  return /\b(maida|all[\s-]?purpose flour|refined flour)\b/i.test(String(text || ""));
+  const cleaned = String(text || "")
+    .replace(/\b(no|zero|without|free of|instead of|replaces?|replacing|avoid(ing)?|skip(ping)?)\s+(any\s+)?(maida|all[\s-]?purpose flour|refined flour)\b/gi, "")
+    .replace(/\b(maida|refined flour)[\s-]?free\b/gi, "");
+  return /\b(maida|all[\s-]?purpose flour|refined flour)\b/i.test(cleaned);
+}
+
+function recipeHasMaida(obj) {
+  if (!obj || typeof obj !== "object") return containsMaida(obj);
+  const fields = [
+    ...(obj.mustHave || []),
+    ...(obj.optional || []),
+    ...(obj.ingredientsWithQty || []).map((x) => `${x.quantity || ""} ${x.item || ""}`),
+    ...(obj.steps || [])
+  ];
+  return containsMaida(fields.join(" | "));
 }
 
 function showToast(msg) {
@@ -724,7 +739,7 @@ $("btn-test-key").addEventListener("click", async () => {
   }
 });
 
-// Shared Synced Preference Selectors (across both modes)
+// Shared Synced Preference Selectors
 function syncPrefButtons(groupIds, stateKey, val) {
   state[stateKey] = val;
   groupIds.forEach((id) => {
@@ -962,21 +977,20 @@ async function generateRecipeFromIngredients(excludePrevious) {
       return renderRecipeCard(cached);
     }
 
-    const systemPrompt = `You are a warm, practical Indian Home Cooking & Weight-Loss Nutrition Chef.
-STRICT RULES:
-1. NEVER suggest maida (refined flour / all-purpose flour) anywhere—not in batters, rotis, wraps, pizza bases, breads, or thickening agents. Use besan, moong dal, oats, whole wheat atta, suji, or millets instead.
-2. Focus ONLY on simple, everyday Indian HOME-STYLE cooking—not heavy restaurant cooking. Keep oil/ghee/butter minimal and weight-loss friendly.
+    const systemPrompt = `You are a practical Indian Home Cooking & Weight-Loss Chef.
+RULES:
+1. NEVER use maida (refined/all-purpose flour). Use besan, moong dal, oats, whole wheat atta, suji/rava, or millets instead.
+2. Focus ONLY on simple, low-oil Indian HOME-STYLE cooking.
 3. ONLY use cooking methods possible with: ${appliances.join(", ")}.
 4. Primarily use the user's selected ingredients & spices (plain water is always available).
-5. Be fluent in classic & healthy Indian dishes: dosa, sambar, healthy paneer butter masala, chole masala, kala chana masala, rajma, bhindi fry, aloo bhindi, palak, dal palak, dal fry, dal tadka, besan/moong/oats chilla, Chilla Pizza (chilla base), Chilla Quesadilla/Tortilla wrap, chicken breast, chicken masala, healthy butter chicken masala, egg masala, egg bhurji, omelette.
-6. Scale every ingredient quantity accurately for ${state.servings} people (1.5 = 1 full + 1 light portion) with exact household units (tsp, tbsp, g, cups).
-7. Calculate realistic nutrition macros (Calories, Protein, Carbs, Fat, Fiber) for the ENTIRE PREPARED MEAL IN FULL.`;
+5. Know classic & healthy Indian dishes: dosa, sambar, paneer butter masala, chole, kala chana, rajma, bhindi fry, aloo bhindi, dal palak, dal tadka, chilla, chilla pizza, chilla quesadilla, chicken breast, chicken masala, butter chicken, egg masala, egg bhurji, omelette.
+6. Scale every ingredient accurately for ${state.servings} people (1.5 = 1 full + 1 light portion) with exact household units (tsp, tbsp, g, cups).
+7. Calculate nutrition macros (Calories, Protein, Carbs, Fat, Fiber) for the ENTIRE PREPARED MEAL IN FULL.`;
 
-    const userPrompt = `Plan 1 delicious, healthy, weight-loss friendly Indian home-style dish:
-- Active Kitchen: ${home.name}
-- Available Appliances: ${appliances.join(", ")}
-- Ingredients & Spices: ${Array.from(state.selectedIngredients).join(", ")}
-- Meal Type: ${state.mealType} | Meal Weight: ${state.mealWeight} | Prep Mode: ${state.prepMode} | People: ${state.servings}
+    const userPrompt = `Plan 1 healthy Indian home-style dish:
+- Appliances: ${appliances.join(", ")}
+- Ingredients: ${Array.from(state.selectedIngredients).join(", ")}
+- Meal: ${state.mealType} | ${state.mealWeight} | ${state.prepMode} | People: ${state.servings}
 ${note ? `- Note: ${note}` : ""}
 ${state.recentDishNames.length ? `- Do NOT repeat: ${state.recentDishNames.join(", ")}` : ""}`;
 
@@ -1012,7 +1026,7 @@ $("form-dish-lookup").addEventListener("submit", async (e) => {
   const dishQuery = $("dish-query-input").value.trim();
   if (!dishQuery) return;
   if (containsMaida(dishQuery)) {
-    return showToast("Maida is blocked! Ask for the dish name (e.g. Naan or Pizza) and I'll make a healthy no-maida version.");
+    return showToast("Maida is blocked! Ask for the dish name (e.g. Naan or Pizza) for a healthy version.");
   }
 
   const appliances = getActiveApplianceNames();
@@ -1037,17 +1051,17 @@ $("form-dish-lookup").addEventListener("submit", async (e) => {
 
     if (!blueprint) {
       const systemPrompt = `You are a practical Indian Home Cooking & Weight-Loss Chef.
-When a user asks to make a specific dish:
-1. NEVER include maida (refined flour / all-purpose flour) in mustHave or optional ingredients. Automatically swap to whole wheat atta, besan, moong dal, oats, suji, or millets.
-2. Adapt the dish for simple HOME-STYLE low-oil cooking using ONLY these appliances: ${appliances.join(", ")}.
-3. Split ingredients cleanly into:
-   - mustHave: essential core ingredients & basic spices needed for this dish (keep concise, 5-10 items).
-   - optional: flavor boosters, garnishes, or healthy add-ins (4-8 items).
-4. In adaptationNote, mention any healthy swap (like zero maida/cream) or how it adapts to their appliances.`;
+When asked for a specific dish:
+1. NEVER list maida (refined/all-purpose flour) in mustHave or optional ingredients. Use whole wheat atta, besan, moong dal, oats, suji/rava, or millets instead.
+2. Adapt for simple HOME-STYLE cooking using ONLY: ${appliances.join(", ")}.
+3. Split into:
+   - mustHave: 5-10 essential core ingredients & spices.
+   - optional: 4-8 flavor boosters or healthy add-ins.
+4. In adaptationNote, briefly explain how it adapts to their appliances or healthy swaps.`;
 
       const userPrompt = `Dish requested: "${dishQuery}"
-Available kitchen appliances: ${appliances.join(", ")}
-List the mustHave and optional ingredients for a healthy home-style version.`;
+Available appliances: ${appliances.join(", ")}
+Return mustHave and optional ingredients for a healthy home-style version.`;
 
       const blueprintSchema = {
         type: "object",
@@ -1068,7 +1082,6 @@ List the mustHave and optional ingredients for a healthy home-style version.`;
     state.dishMustItems = (blueprint.mustHave || []).filter((x) => !containsMaida(x));
     state.dishOptItems = (blueprint.optional || []).filter((x) => !containsMaida(x));
 
-    // Pre-check Must-Haves + any Optional item already in user's Home pantry
     const pantryLower = new Set(Array.from(state.selectedIngredients).map((x) => x.toLowerCase()));
     state.dishCheckedItems = new Set(state.dishMustItems);
     state.dishOptItems.forEach((opt) => {
@@ -1175,19 +1188,19 @@ $("btn-generate-from-dish").addEventListener("click", async () => {
       return renderRecipeCard(cached);
     }
 
-    const systemPrompt = `You are a warm, practical Indian Home Cooking & Weight-Loss Nutrition Chef.
-STRICT RULES:
-1. NEVER suggest maida (refined flour / all-purpose flour) anywhere.
-2. Focus ONLY on simple, everyday Indian HOME-STYLE cooking—low oil, minimal ghee/butter, weight-loss friendly.
-3. ONLY use cooking steps possible with the user's appliances: ${appliances.join(", ")}.
-4. ONLY use the finalized ingredients the user actually checked (plus plain drinking water). If any usual ingredient is missing, gracefully adapt or use smart home-style substitutes from what they DO have—do NOT sneak in unchecked items.
-5. Scale every ingredient quantity accurately for ${state.servings} people (1.5 = 1 full + 1 light portion) with exact household units (tsp, tbsp, g, cups).
+    const systemPrompt = `You are a practical Indian Home Cooking & Weight-Loss Chef.
+RULES:
+1. NEVER suggest maida (refined/all-purpose flour) anywhere.
+2. Simple, low-oil Indian HOME-STYLE cooking only.
+3. ONLY use cooking steps possible with: ${appliances.join(", ")}.
+4. ONLY use the finalized ingredients the user actually checked (plus plain water). Adapt cleanly if a must-have item is missing.
+5. Scale every ingredient quantity accurately for ${state.servings} people (1.5 = 1 full + 1 light portion) with exact household units.
 6. Calculate realistic nutrition macros (Calories, Protein, Carbs, Fat, Fiber) for the ENTIRE PREPARED MEAL IN FULL.`;
 
     const userPrompt = `Write the final home-style recipe for "${state.dishQuery}":
-- Appliances Available: ${appliances.join(", ")}
-- Finalized Ingredients User Has: ${finalized.join(", ")}
-${missingMust.length ? `- Missing Must-Have Items (do NOT use these, adapt cleanly): ${missingMust.join(", ")}` : ""}
+- Appliances: ${appliances.join(", ")}
+- Finalized Ingredients: ${finalized.join(", ")}
+${missingMust.length ? `- Missing Items (do NOT use): ${missingMust.join(", ")}` : ""}
 - Meal Weight: ${state.mealWeight} | Prep Mode: ${state.prepMode} | People: ${state.servings}`;
 
     const recipe = await callGeminiWithNoMaida(apiKey, userPrompt, systemPrompt, RECIPE_SCHEMA);
@@ -1214,7 +1227,7 @@ async function checkCaches(localKey, cacheKey) {
   const localCached = localStorage.getItem(localKey);
   if (localCached) {
     const parsed = JSON.parse(localCached);
-    if (!containsMaida(JSON.stringify(parsed))) {
+    if (!recipeHasMaida(parsed)) {
       showToast("⚡ Loaded instantly from device cache!");
       return parsed;
     }
@@ -1222,7 +1235,7 @@ async function checkCaches(localKey, cacheKey) {
   const cacheSnap = await getDoc(doc(db, "recipeCache", cacheKey));
   if (cacheSnap.exists()) {
     const cached = cacheSnap.data().recipe;
-    if (cached && !containsMaida(JSON.stringify(cached))) {
+    if (cached && !recipeHasMaida(cached)) {
       localStorage.setItem(localKey, JSON.stringify(cached));
       showToast("⚡ Served from shared recipe cache!");
       return cached;
@@ -1238,14 +1251,14 @@ function saveToCaches(localKey, cacheKey, payload) {
 
 async function callGeminiWithNoMaida(apiKey, userPrompt, systemPrompt, schema) {
   let out = await callGeminiRaw(apiKey, userPrompt, { systemPrompt, schema });
-  if (containsMaida(JSON.stringify(out))) {
+  if (recipeHasMaida(out)) {
     out = await callGeminiRaw(
       apiKey,
-      userPrompt + "\nCRITICAL: Your previous response mentioned maida. Regenerate completely WITHOUT maida.",
+      userPrompt + "\nCRITICAL: Your previous response included maida as an ingredient. Replace maida completely with whole wheat atta, suji/rava, besan, or oats.",
       { systemPrompt, schema }
     );
   }
-  if (containsMaida(JSON.stringify(out))) {
+  if (recipeHasMaida(out)) {
     throw new Error("Response violated the No-Maida rule. Please try again.");
   }
   return out;
@@ -1323,7 +1336,7 @@ async function callGeminiRaw(apiKey, userPrompt, opts) {
       clearTimeout(timer);
       if (err.name === "AbortError") {
         lastErr = new Error(`${m.id} timed out`);
-        continue; // Try next fast model
+        continue;
       }
       throw err;
     }

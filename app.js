@@ -1272,8 +1272,14 @@ function extractGeminiText(data) {
 async function callGeminiRaw(apiKey, userPrompt, opts) {
   let lastErr = null;
 
-  for (const model of GEMINI_MODELS) {
-    const body = { model, input: userPrompt };
+  for (const m of GEMINI_MODELS) {
+    const body = {
+      model: m.id,
+      input: userPrompt,
+      generation_config: {
+        thinking_level: m.thinking
+      }
+    };
     if (opts?.systemPrompt) body.system_instruction = opts.systemPrompt;
     if (opts?.schema) {
       body.response_format = {
@@ -1283,32 +1289,47 @@ async function callGeminiRaw(apiKey, userPrompt, opts) {
       };
     }
 
-    const res = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": apiKey
-      },
-      body: JSON.stringify(body)
-    });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 20000);
 
-    const data = await res.json();
-    if (!res.ok) {
-      lastErr = new Error(data?.error?.message || `HTTP ${res.status}`);
-      if (res.status === 404 || res.status === 400) continue;
-      throw lastErr;
-    }
+    try {
+      const res = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey
+        },
+        body: JSON.stringify(body),
+        signal: controller.signal
+      });
+      clearTimeout(timer);
 
-    let text = extractGeminiText(data).trim();
-    if (!text) throw new Error("Empty response from Gemini.");
-    if (opts?.schema) {
-      text = text.replace(/^```json\s*/i, "").replace(/```$/i, "").trim();
-      return JSON.parse(text);
+      const data = await res.json();
+      if (!res.ok) {
+        lastErr = new Error(data?.error?.message || `HTTP ${res.status}`);
+        if (res.status === 429) throw new Error("Free quota busy—wait 20 seconds and tap again.");
+        if (res.status === 404 || res.status === 400) continue;
+        throw lastErr;
+      }
+
+      let text = extractGeminiText(data).trim();
+      if (!text) throw new Error("Empty response from Gemini.");
+      if (opts?.schema) {
+        text = text.replace(/^```json\s*/i, "").replace(/```$/i, "").trim();
+        return JSON.parse(text);
+      }
+      return text;
+    } catch (err) {
+      clearTimeout(timer);
+      if (err.name === "AbortError") {
+        lastErr = new Error(`${m.id} timed out`);
+        continue; // Try next fast model
+      }
+      throw err;
     }
-    return text;
   }
 
-  throw lastErr || new Error("No Gemini model available.");
+  throw lastErr || new Error("No Gemini model responded in time.");
 }
 
 function renderRecipeCard(r) {

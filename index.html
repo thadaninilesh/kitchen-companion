@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#2f6b4f" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>Kitchen Companion</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- Loading Screen -->
+    <section id="view-loading" class="screen center-screen">
+      <div class="spinner"></div>
+      <p class="muted">Loading your kitchen...</p>
+    </section>
+
+    <!-- Auth Screen -->
+    <section id="view-auth" class="screen hidden">
+      <div class="auth-card">
+        <div class="brand-badge">🥗 Healthy Indian Kitchen</div>
+        <h1>Welcome</h1>
+        <p class="muted">Sign in once—your PWA stays logged in on your phone.</p>
+
+        <button id="btn-google-signin" class="btn btn-google" type="button">
+          <span>G</span> Continue with Google
+        </button>
+
+        <div class="divider"><span>or use Email + 6-Digit PIN</span></div>
+
+        <div class="tabs-inline">
+          <button id="tab-login" class="tab-pill active" type="button">Sign In</button>
+          <button id="tab-register" class="tab-pill" type="button">Create Account</button>
+        </div>
+
+        <form id="form-pin-auth" class="stack">
+          <div id="register-only-fields" class="stack hidden">
+            <label>
+              <span>Full Name *</span>
+              <input id="auth-name" type="text" placeholder="e.g. Rahul Sharma" autocomplete="name" />
+            </label>
+            <label>
+              <span>Mobile Number (10 digits) *</span>
+              <input id="auth-phone" type="tel" inputmode="numeric" maxlength="10" placeholder="e.g. 9876543210" />
+            </label>
+          </div>
+
+          <label>
+            <span>Email Address *</span>
+            <input id="auth-email" type="email" required placeholder="you@gmail.com" autocomplete="email" />
+          </label>
+
+          <label>
+            <span>6-Digit PIN *</span>
+            <input id="auth-pin" type="password" inputmode="numeric" pattern="\d{6}" maxlength="6" required placeholder="6 digits (e.g. 482910)" />
+          </label>
+
+          <button id="btn-pin-submit" class="btn btn-primary" type="submit">Sign In</button>
+          <button id="btn-forgot-pin" class="btn btn-link" type="button">Forgot PIN? Send reset email</button>
+        </form>
+
+        <p id="auth-error" class="error-text hidden"></p>
+        <p id="auth-info" class="info-text hidden"></p>
+      </div>
+    </section>
+
+    <!-- Email Verification Screen -->
+    <section id="view-verify-email" class="screen hidden">
+      <div class="auth-card">
+        <h2>Verify Your Email</h2>
+        <p class="muted">
+          We sent a verification link to <strong id="verify-email-address"></strong>.
+          Open your email (check Spam too), tap the link, and come back here.
+        </p>
+        <div class="stack">
+          <button id="btn-check-verified" class="btn btn-primary" type="button">I've Verified My Email</button>
+          <button id="btn-resend-verify" class="btn btn-secondary" type="button">Resend Verification Link</button>
+          <button id="btn-verify-signout" class="btn btn-link" type="button">Use a Different Account</button>
+        </div>
+        <p id="verify-msg" class="info-text hidden"></p>
+      </div>
+    </section>
+
+    <!-- Complete Profile Screen -->
+    <section id="view-onboarding" class="screen hidden">
+      <div class="auth-card">
+        <h2>Finish Your Profile</h2>
+        <p class="muted">Your mobile number lets family members invite you to shared Homes.</p>
+        <form id="form-onboarding" class="stack">
+          <label>
+            <span>Email</span>
+            <input id="onboard-email" type="email" disabled />
+          </label>
+          <label>
+            <span>Full Name *</span>
+            <input id="onboard-name" type="text" required placeholder="Your name" />
+          </label>
+          <label>
+            <span>Mobile Number (10 digits) *</span>
+            <input id="onboard-phone" type="tel" inputmode="numeric" maxlength="10" required placeholder="e.g. 9876543210" />
+          </label>
+          <button class="btn btn-primary" type="submit">Save & Enter Kitchen</button>
+        </form>
+        <p id="onboard-error" class="error-text hidden"></p>
+      </div>
+    </section>
+
+    <!-- Main Logged-In App -->
+    <div id="view-main" class="main-shell hidden">
+      <header class="top-bar">
+        <div>
+          <span class="top-subtitle">Active Home</span>
+          <h2 id="header-home-name">Loading...</h2>
+        </div>
+        <button id="btn-install-pwa" class="btn btn-chip hidden" type="button">+ Install App</button>
+      </header>
+
+      <!-- HOME TAB -->
+      <main id="tab-home" class="tab-content">
+        <section id="invites-section" class="card invite-card hidden">
+          <div class="section-header">
+            <h3>Home Invitations</h3>
+            <span id="invite-count" class="badge">0</span>
+          </div>
+          <div id="pending-invites-list" class="stack"></div>
+        </section>
+
+        <section class="card">
+          <div class="section-header">
+            <h3>Your Homes</h3>
+            <button id="btn-new-home" class="btn btn-chip" type="button">+ New Home</button>
+          </div>
+          <div id="homes-pill-list" class="pill-row"></div>
+        </section>
+
+        <section id="active-home-panel" class="stack hidden">
+          <div class="card">
+            <div class="section-header">
+              <div>
+                <h3 id="home-detail-title">My Home</h3>
+                <p id="home-member-summary" class="muted small"></p>
+              </div>
+              <button id="btn-rename-home" class="btn btn-chip" type="button">Rename</button>
+            </div>
+            <div id="home-members-chips" class="member-chips"></div>
+          </div>
+
+          <div class="card">
+            <div class="section-header">
+              <div>
+                <h3>Kitchen Appliances</h3>
+                <p class="muted small">Used by the AI Chef for <strong id="appliances-home-label"></strong></p>
+              </div>
+              <span id="appliance-save-status" class="save-badge">Synced</span>
+            </div>
+            <div id="appliances-checklist" class="checklist-grid"></div>
+          </div>
+        </section>
+      </main>
+
+      <!-- COOK / AI CHEF TAB -->
+      <main id="tab-cook" class="tab-content hidden">
+        <section class="card chef-banner">
+          <div class="section-header" style="margin-bottom:4px;">
+            <div>
+              <h3>AI Home Chef</h3>
+              <p id="chef-context-line" class="muted small" style="margin:0;">Using appliances from My Home</p>
+            </div>
+            <span class="save-badge">No Maida</span>
+          </div>
+          <div id="chef-missing-key-alert" class="key-alert hidden">
+            <span>Add your free Gemini API key to activate recipe generation.</span>
+            <button id="btn-goto-key" class="btn btn-primary btn-sm" type="button">Add Key in Profile</button>
+          </div>
+        </section>
+
+        <!-- Step 1: Ingredients & Spices Checklist + Search -->
+        <section class="card">
+          <div class="section-header">
+            <div>
+              <h3>1. Ingredients & Spices</h3>
+              <p class="muted small" style="margin:0;">
+                <strong id="selected-ing-count">0</strong> selected • Synced to <span id="ing-home-name">this home</span>
+              </p>
+            </div>
+            <div class="row-actions" style="flex:0;">
+              <button id="btn-basic-masala" class="btn btn-chip" type="button">+ Basic Spices</button>
+              <button id="btn-clear-ing" class="btn btn-chip" type="button">Clear</button>
+            </div>
+          </div>
+
+          <div class="search-row">
+            <input id="ing-search" type="search" placeholder="Search ingredients or spices (e.g. paneer, chana, jeera...)" />
+          </div>
+
+          <div class="custom-ing-row">
+            <input id="custom-ing-input" type="text" placeholder="Add item not in list (e.g. soya chunks)" />
+            <button id="btn-add-custom-ing" class="btn btn-secondary btn-sm" type="button">+ Add</button>
+          </div>
+
+          <div id="selected-ing-preview" class="selected-tags hidden"></div>
+
+          <div id="ingredients-browser" class="ingredients-browser"></div>
+        </section>
+
+        <!-- Step 2: Meal Preferences -->
+        <section class="card stack">
+          <h3>2. Meal Preferences</h3>
+
+          <div>
+            <span class="field-label">Meal Type</span>
+            <div id="opt-meal-type" class="seg-grid-4">
+              <button type="button" class="seg-btn active" data-val="Breakfast">Breakfast</button>
+              <button type="button" class="seg-btn" data-val="Lunch">Lunch</button>
+              <button type="button" class="seg-btn" data-val="Snacks">Snacks</button>
+              <button type="button" class="seg-btn" data-val="Dinner">Dinner</button>
+            </div>
+          </div>
+
+          <div>
+            <span class="field-label">Meal Weight</span>
+            <div id="opt-meal-weight" class="seg-grid-2">
+              <button type="button" class="seg-btn active" data-val="Light Meal">Light Meal</button>
+              <button type="button" class="seg-btn" data-val="Complete Meal">Complete Meal</button>
+            </div>
+          </div>
+
+          <div>
+            <span class="field-label">Cooking Mode</span>
+            <div id="opt-prep-mode" class="seg-grid-2">
+              <button type="button" class="seg-btn active" data-val="Single Meal">Single Meal</button>
+              <button type="button" class="seg-btn" data-val="Bulk Meal Prep">Bulk Meal Prep</button>
+            </div>
+          </div>
+
+          <div>
+            <span class="field-label">Number of People <span class="muted small">(1.5 = 1 full + 1 light portion)</span></span>
+            <div id="opt-servings" class="servings-row">
+              <button type="button" class="srv-btn" data-val="1">1</button>
+              <button type="button" class="srv-btn active" data-val="1.5">1.5</button>
+              <button type="button" class="srv-btn" data-val="2">2</button>
+              <button type="button" class="srv-btn" data-val="2.5">2.5</button>
+              <button type="button" class="srv-btn" data-val="3">3</button>
+              <button type="button" class="srv-btn" data-val="4">4</button>
+              <button type="button" class="srv-btn" data-val="5">5</button>
+              <button type="button" class="srv-btn" data-val="6">6</button>
+            </div>
+          </div>
+
+          <label>
+            <span>Optional Craving / Note</span>
+            <input id="chef-note" type="text" placeholder="e.g. chilla pizza, high protein, crispy, less spicy..." />
+          </label>
+
+          <button id="btn-generate-recipe" class="btn btn-primary" type="button">
+            ✨ Suggest Home-Style Dish
+          </button>
+        </section>
+
+        <!-- AI Loading State -->
+        <section id="recipe-loading" class="card center-screen hidden" style="min-height:140px;">
+          <div class="spinner"></div>
+          <p class="muted small" style="margin:0;">Chef is checking your appliances & calculating macros...</p>
+        </section>
+
+        <!-- Generated Recipe Result -->
+        <section id="recipe-result-card" class="card recipe-card hidden">
+          <div class="section-header">
+            <div>
+              <span id="res-style-badge" class="brand-badge" style="margin-bottom:6px;">Home-Style</span>
+              <h2 id="res-title">Dish Name</h2>
+              <p id="res-subtitle" class="muted small"></p>
+            </div>
+          </div>
+
+          <div id="res-meta-pills" class="pill-row" style="margin-bottom:12px;"></div>
+
+          <div class="macro-box">
+            <div class="macro-title">Total Prepared Meal Nutrition (<span id="res-servings-label">1.5</span> people)</div>
+            <div class="macro-grid">
+              <div class="macro-cell"><strong id="mac-cal">-</strong><span>Calories</span></div>
+              <div class="macro-cell"><strong id="mac-pro">-</strong><span>Protein</span></div>
+              <div class="macro-cell"><strong id="mac-carb">-</strong><span>Carbs</span></div>
+              <div class="macro-cell"><strong id="mac-fat">-</strong><span>Fat</span></div>
+              <div class="macro-cell"><strong id="mac-fib">-</strong><span>Fiber</span></div>
+            </div>
+            <p id="res-portion-note" class="muted small hidden" style="margin:8px 0 0;"></p>
+          </div>
+
+          <div class="recipe-section">
+            <h4>Ingredients & Exact Quantities</h4>
+            <ul id="res-ingredients" class="ing-qty-list"></ul>
+          </div>
+
+          <div class="recipe-section">
+            <h4>Simple Home-Style Steps</h4>
+            <ol id="res-steps" class="steps-list"></ol>
+          </div>
+
+          <div id="res-tips-box" class="tips-box hidden">
+            <strong>💡 Weight-Loss & Prep Tip:</strong>
+            <span id="res-tips"></span>
+          </div>
+
+          <div class="row-actions" style="margin-top:14px;">
+            <button id="btn-save-favorite" class="btn btn-secondary" type="button">❤️ Save Favorite</button>
+            <button id="btn-another-recipe" class="btn btn-primary" type="button">🔄 Try Another Dish</button>
+          </div>
+        </section>
+
+        <!-- Saved Family Favorites for Active Home -->
+        <section class="card">
+          <div class="section-header">
+            <h3>Saved Family Favorites</h3>
+            <span id="fav-count" class="save-badge">0</span>
+          </div>
+          <div id="favorites-list" class="stack"></div>
+        </section>
+      </main>
+
+      <!-- PROFILE TAB -->
+      <main id="tab-profile" class="tab-content hidden">
+        <section class="card">
+          <h3>My Profile</h3>
+          <div class="profile-meta">
+            <div><span class="muted">Name</span><strong id="prof-name">-</strong></div>
+            <div><span class="muted">Mobile</span><strong id="prof-phone">-</strong></div>
+            <div><span class="muted">Email</span><strong id="prof-email">-</strong></div>
+          </div>
+        </section>
+
+        <section class="card">
+          <h3>AI Chef Key (Free Gemini API)</h3>
+          <p class="muted small">
+            Saved securely inside your locked <strong id="key-home-name">active Home</strong> so family members can cook without entering their own key. Get a free key at <strong>aistudio.google.com/apikey</strong>.
+          </p>
+          <form id="form-gemini-key" class="stack">
+            <input id="gemini-key-input" type="password" placeholder="Paste Gemini API key (AQ... or AIza...)" />
+            <div class="row-actions">
+              <button class="btn btn-primary" type="submit">Save Key to Home</button>
+              <button id="btn-test-key" class="btn btn-secondary" type="button">Test Key</button>
+            </div>
+          </form>
+          <p id="key-status-msg" class="info-text hidden"></p>
+        </section>
+
+        <section class="card">
+          <h3>Add Member to a Home</h3>
+          <p class="muted small">
+            Invite someone using their 10-digit mobile number (max 10 members per Home). They’ll see Approve / Reject under their Home tab.
+          </p>
+          <form id="form-invite" class="stack">
+            <label>
+              <span>Select Home *</span>
+              <select id="invite-home-select" required></select>
+            </label>
+            <label>
+              <span>Member's Mobile Number (10 digits) *</span>
+              <input id="invite-phone" type="tel" inputmode="numeric" maxlength="10" required placeholder="e.g. 9876543210" />
+            </label>
+            <button class="btn btn-primary" type="submit">Send Home Invitation</button>
+          </form>
+          <p id="invite-feedback" class="info-text hidden"></p>
+        </section>
+
+        <section class="card">
+          <h3>Manage Homes & Members</h3>
+          <div id="profile-homes-manage" class="stack"></div>
+        </section>
+
+        <button id="btn-signout" class="btn btn-danger-outline" type="button">Sign Out</button>
+      </main>
+
+      <!-- Bottom Navigation (3 Tabs) -->
+      <nav class="bottom-nav bottom-nav-3">
+        <button id="nav-home" class="nav-item active" type="button">
+          <span class="nav-icon">🏠</span>
+          <span>Home</span>
+          <span id="nav-invite-dot" class="nav-dot hidden"></span>
+        </button>
+        <button id="nav-cook" class="nav-item" type="button">
+          <span class="nav-icon">🍳</span>
+          <span>Cook</span>
+        </button>
+        <button id="nav-profile" class="nav-item" type="button">
+          <span class="nav-icon">👤</span>
+          <span>Profile</span>
+        </button>
+      </nav>
+    </div>
+  </div>
+
+  <!-- Modal for New Home / Rename Home -->
+  <div id="modal-backdrop" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h3 id="modal-title">Create New Home</h3>
+      <form id="modal-form" class="stack">
+        <input id="modal-input" type="text" maxlength="40" required placeholder="e.g. In-laws, Mom's place" />
+        <div class="row-end">
+          <button id="modal-cancel" class="btn btn-secondary" type="button">Cancel</button>
+          <button class="btn btn-primary" type="submit">Save</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

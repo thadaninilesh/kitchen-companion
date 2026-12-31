@@ -43,8 +43,6 @@ const googleProvider = new GoogleAuthProvider();
 setPersistence(auth, browserLocalPersistence).catch(console.error);
 
 const MAX_MEMBERS_PER_HOME = 10;
-
-// Gemini Free-Tier Models (tries in order via /v1beta/interactions)
 const GEMINI_MODELS = ["gemini-4-hydrogen", "gemini-helium", "gemini-3.8-flash", "gemini-3.5-flash-lite"];
 
 const APPLIANCE_LIST = [
@@ -146,6 +144,7 @@ const state = {
   unsubFavs: null,
   authMode: "login",
   deferredInstallPrompt: null,
+  cookMode: "ingredients", // "ingredients" | "dish"
   selectedIngredients: new Set(),
   customIngredients: [],
   ingSearch: "",
@@ -155,7 +154,13 @@ const state = {
   servings: "1.5",
   lastRecipe: null,
   recentDishNames: [],
-  variantIndex: 0
+  variantIndex: 0,
+  // Specific Dish state
+  dishQuery: "",
+  dishMustItems: [],
+  dishOptItems: [],
+  dishCheckedItems: new Set(),
+  dishExtraItems: []
 };
 
 const $ = (id) => document.getElementById(id);
@@ -646,14 +651,33 @@ function renderAppliances(home) {
 }
 
 // ==========================================
-// COOK TAB, CACHING & AI HOME CHEF
+// COOK TAB: MODE SWITCHER, CACHING & AI CHEF
 // ==========================================
+
+$("mode-by-ingredients").addEventListener("click", () => setCookMode("ingredients"));
+$("mode-by-dish").addEventListener("click", () => setCookMode("dish"));
+
+function setCookMode(mode) {
+  state.cookMode = mode;
+  $("mode-by-ingredients").classList.toggle("active", mode === "ingredients");
+  $("mode-by-dish").classList.toggle("active", mode === "dish");
+  $("cook-panel-ingredients").classList.toggle("hidden", mode !== "ingredients");
+  $("cook-panel-dish").classList.toggle("hidden", mode !== "dish");
+  $("btn-another-recipe").classList.toggle("hidden", mode !== "ingredients");
+}
+
+function getActiveApplianceNames() {
+  const home = getActiveHome();
+  if (!home) return [];
+  return APPLIANCE_LIST
+    .filter((a) => (home.appliances || []).includes(a.id))
+    .map((a) => a.label.replace(/^[^\s]+\s/, ""));
+}
 
 function renderCookContext() {
   const home = getActiveHome();
   if (!home) return;
-  const labels = APPLIANCE_LIST.filter((a) => (home.appliances || []).includes(a.id))
-    .map((a) => a.label.replace(/^[^\s]+\s/, ""));
+  const labels = getActiveApplianceNames();
   $("ing-home-name").textContent = home.name;
   $("chef-context-line").textContent = labels.length
     ? `${home.name} • Appliances: ${labels.join(", ")}`
@@ -696,6 +720,34 @@ $("btn-test-key").addEventListener("click", async () => {
   }
 });
 
+// Shared Synced Preference Selectors (across both modes)
+function syncPrefButtons(groupIds, stateKey, val) {
+  state[stateKey] = val;
+  groupIds.forEach((id) => {
+    const container = $(id);
+    if (!container) return;
+    container.querySelectorAll("button").forEach((b) => {
+      b.classList.toggle("active", b.dataset.val === val);
+    });
+  });
+}
+
+function bindSyncedSegGroups(groupIds, stateKey) {
+  groupIds.forEach((id) => {
+    const container = $(id);
+    if (!container) return;
+    container.querySelectorAll("button").forEach((btn) => {
+      btn.addEventListener("click", () => syncPrefButtons(groupIds, stateKey, btn.dataset.val));
+    });
+  });
+}
+
+bindSyncedSegGroups(["opt-meal-type"], "mealType");
+bindSyncedSegGroups(["opt-meal-weight", "dish-opt-meal-weight"], "mealWeight");
+bindSyncedSegGroups(["opt-prep-mode", "dish-opt-prep-mode"], "prepMode");
+bindSyncedSegGroups(["opt-servings", "dish-opt-servings"], "servings");
+
+// Mode A: Ingredients Browser
 $("ing-search").addEventListener("input", (e) => {
   state.ingSearch = e.target.value.trim().toLowerCase();
   renderIngredientsBrowser();
@@ -813,64 +865,66 @@ function renderIngredientsBrowser() {
   }
 }
 
-function bindSegGroup(containerId, stateKey) {
-  const container = $(containerId);
-  container.querySelectorAll("button").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      container.querySelectorAll("button").forEach((b) => b.classList.remove("active"));
-      btn.classList.add("active");
-      state[stateKey] = btn.dataset.val;
-    });
-  });
-}
-bindSegGroup("opt-meal-type", "mealType");
-bindSegGroup("opt-meal-weight", "mealWeight");
-bindSegGroup("opt-prep-mode", "prepMode");
-bindSegGroup("opt-servings", "servings");
-
-async function buildRecipeCacheKey(appliances, note, variantIndex) {
-  const raw = JSON.stringify({
-    ingredients: Array.from(state.selectedIngredients).map((s) => s.toLowerCase()).sort(),
-    appliances: [...appliances].sort(),
-    mealType: state.mealType,
-    mealWeight: state.mealWeight,
-    prepMode: state.prepMode,
-    servings: state.servings,
-    note: note.toLowerCase(),
-    variant: variantIndex
-  });
-  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw));
+async function hashCacheObj(obj) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(obj)));
   return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 32);
 }
 
-$("btn-generate-recipe").addEventListener("click", () => generateRecipe(false));
-$("btn-another-recipe").addEventListener("click", () => generateRecipe(true));
+const RECIPE_SCHEMA = {
+  type: "object",
+  properties: {
+    dishName: { type: "string" },
+    tagline: { type: "string" },
+    cookingTimeMinutes: { type: "integer" },
+    appliancesUsed: { type: "array", items: { type: "string" } },
+    totalNutrition: {
+      type: "object",
+      properties: {
+        caloriesKcal: { type: "integer" },
+        proteinG: { type: "number" },
+        carbsG: { type: "number" },
+        fatG: { type: "number" },
+        fiberG: { type: "number" }
+      },
+      required: ["caloriesKcal", "proteinG", "carbsG", "fatG", "fiberG"]
+    },
+    portionGuide: { type: "string" },
+    ingredientsWithQty: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { item: { type: "string" }, quantity: { type: "string" } },
+        required: ["item", "quantity"]
+      }
+    },
+    steps: { type: "array", items: { type: "string" } },
+    healthyOrStorageTip: { type: "string" }
+  },
+  required: [
+    "dishName", "tagline", "cookingTimeMinutes", "appliancesUsed",
+    "totalNutrition", "portionGuide", "ingredientsWithQty", "steps", "healthyOrStorageTip"
+  ]
+};
 
-async function generateRecipe(excludePrevious) {
+// MODE A: Suggest Dish from Selected Ingredients
+$("btn-generate-recipe").addEventListener("click", () => generateRecipeFromIngredients(false));
+$("btn-another-recipe").addEventListener("click", () => generateRecipeFromIngredients(true));
+
+async function generateRecipeFromIngredients(excludePrevious) {
   const home = getActiveHome();
   if (!home) return;
-
   const apiKey = home.geminiApiKey?.trim();
   if (!apiKey) {
     showToast("Please add your free Gemini API key in the Profile tab first.");
-    switchTab("profile");
-    return;
+    return switchTab("profile");
   }
-  if (state.selectedIngredients.size < 2) {
-    return showToast("Select at least 2 ingredients to cook with!");
-  }
+  if (state.selectedIngredients.size < 2) return showToast("Select at least 2 ingredients to cook with!");
 
-  const appliances = APPLIANCE_LIST
-    .filter((a) => (home.appliances || []).includes(a.id))
-    .map((a) => a.label.replace(/^[^\s]+\s/, ""));
-  if (appliances.length === 0) {
-    return showToast("Select at least 1 kitchen appliance in the Home tab!");
-  }
+  const appliances = getActiveApplianceNames();
+  if (appliances.length === 0) return showToast("Select at least 1 kitchen appliance in the Home tab!");
 
   const note = $("chef-note").value.trim();
-  if (containsMaida(note)) {
-    return showToast("Maida is strictly excluded! Remove maida from your note.");
-  }
+  if (containsMaida(note)) return showToast("Maida is strictly excluded! Remove maida from your note.");
 
   if (!excludePrevious) {
     state.recentDishNames = [];
@@ -884,38 +938,26 @@ async function generateRecipe(excludePrevious) {
   $("recipe-result-card").classList.add("hidden");
 
   try {
-    const cacheKey = await buildRecipeCacheKey(appliances, note, state.variantIndex);
+    const cacheKey = await hashCacheObj({
+      mode: "ingredients",
+      ingredients: Array.from(state.selectedIngredients).map((s) => s.toLowerCase()).sort(),
+      appliances: [...appliances].sort(),
+      mealType: state.mealType,
+      mealWeight: state.mealWeight,
+      prepMode: state.prepMode,
+      servings: state.servings,
+      note: note.toLowerCase(),
+      variant: state.variantIndex
+    });
     const localKey = `rcache_${cacheKey}`;
 
-    // Layer 1: Local Device Cache
-    const localCached = localStorage.getItem(localKey);
-    if (localCached) {
-      const parsed = JSON.parse(localCached);
-      if (!containsMaida(JSON.stringify(parsed))) {
-        state.lastRecipe = parsed;
-        state.recentDishNames.push(parsed.dishName);
-        renderRecipeCard(parsed);
-        showToast("⚡ Loaded instantly from device cache!");
-        return;
-      }
+    const cached = await checkCaches(localKey, cacheKey);
+    if (cached) {
+      state.lastRecipe = cached;
+      state.recentDishNames.push(cached.dishName);
+      return renderRecipeCard(cached);
     }
 
-    // Layer 2: Shared Firestore Cache
-    const cacheRef = doc(db, "recipeCache", cacheKey);
-    const cacheSnap = await getDoc(cacheRef);
-    if (cacheSnap.exists()) {
-      const cached = cacheSnap.data().recipe;
-      if (cached && !containsMaida(JSON.stringify(cached))) {
-        localStorage.setItem(localKey, JSON.stringify(cached));
-        state.lastRecipe = cached;
-        state.recentDishNames.push(cached.dishName);
-        renderRecipeCard(cached);
-        showToast("⚡ Served from shared recipe cache!");
-        return;
-      }
-    }
-
-    // Layer 3: Gemini AI Chef
     const systemPrompt = `You are a warm, practical Indian Home Cooking & Weight-Loss Nutrition Chef.
 STRICT RULES:
 1. NEVER suggest maida (refined flour / all-purpose flour) anywhere—not in batters, rotis, wraps, pizza bases, breads, or thickening agents. Use besan, moong dal, oats, whole wheat atta, suji, or millets instead.
@@ -934,59 +976,10 @@ STRICT RULES:
 ${note ? `- Note: ${note}` : ""}
 ${state.recentDishNames.length ? `- Do NOT repeat: ${state.recentDishNames.join(", ")}` : ""}`;
 
-    const schema = {
-      type: "object",
-      properties: {
-        dishName: { type: "string" },
-        tagline: { type: "string" },
-        cookingTimeMinutes: { type: "integer" },
-        appliancesUsed: { type: "array", items: { type: "string" } },
-        totalNutrition: {
-          type: "object",
-          properties: {
-            caloriesKcal: { type: "integer" },
-            proteinG: { type: "number" },
-            carbsG: { type: "number" },
-            fatG: { type: "number" },
-            fiberG: { type: "number" }
-          },
-          required: ["caloriesKcal", "proteinG", "carbsG", "fatG", "fiberG"]
-        },
-        portionGuide: { type: "string" },
-        ingredientsWithQty: {
-          type: "array",
-          items: {
-            type: "object",
-            properties: { item: { type: "string" }, quantity: { type: "string" } },
-            required: ["item", "quantity"]
-          }
-        },
-        steps: { type: "array", items: { type: "string" } },
-        healthyOrStorageTip: { type: "string" }
-      },
-      required: [
-        "dishName", "tagline", "cookingTimeMinutes", "appliancesUsed",
-        "totalNutrition", "portionGuide", "ingredientsWithQty", "steps", "healthyOrStorageTip"
-      ]
-    };
-
-    let recipe = await callGeminiRaw(apiKey, userPrompt, { systemPrompt, schema });
-    if (containsMaida(JSON.stringify(recipe))) {
-      recipe = await callGeminiRaw(
-        apiKey,
-        userPrompt + "\nCRITICAL: Your previous response mentioned maida. Regenerate completely WITHOUT maida.",
-        { systemPrompt, schema }
-      );
-    }
-    if (containsMaida(JSON.stringify(recipe))) {
-      throw new Error("Recipe violated the No-Maida rule. Please tap Suggest again.");
-    }
-
+    let recipe = await callGeminiWithNoMaida(apiKey, userPrompt, systemPrompt, RECIPE_SCHEMA);
     const fullRecipe = { ...recipe, servings: state.servings, mealType: state.mealType, prepMode: state.prepMode };
 
-    localStorage.setItem(localKey, JSON.stringify(fullRecipe));
-    setDoc(cacheRef, { recipe: fullRecipe, createdAt: serverTimestamp() }).catch(() => {});
-
+    saveToCaches(localKey, cacheKey, fullRecipe);
     state.lastRecipe = fullRecipe;
     state.recentDishNames.push(fullRecipe.dishName);
     renderRecipeCard(fullRecipe);
@@ -996,6 +989,262 @@ ${state.recentDishNames.length ? `- Do NOT repeat: ${state.recentDishNames.join(
     $("btn-generate-recipe").disabled = false;
     $("recipe-loading").classList.add("hidden");
   }
+}
+
+// ==========================================
+// MODE B: SPECIFIC DISH (2-STEP FLOW)
+// ==========================================
+
+$("form-dish-lookup").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const home = getActiveHome();
+  if (!home) return;
+  const apiKey = home.geminiApiKey?.trim();
+  if (!apiKey) {
+    showToast("Please add your free Gemini API key in the Profile tab first.");
+    return switchTab("profile");
+  }
+
+  const dishQuery = $("dish-query-input").value.trim();
+  if (!dishQuery) return;
+  if (containsMaida(dishQuery)) {
+    return showToast("Maida is blocked! Ask for the dish name (e.g. Naan or Pizza) and I'll make a healthy no-maida version.");
+  }
+
+  const appliances = getActiveApplianceNames();
+  if (appliances.length === 0) return showToast("Select at least 1 kitchen appliance in the Home tab!");
+
+  state.dishQuery = dishQuery;
+  state.dishExtraItems = [];
+  $("btn-fetch-dish-ings").disabled = true;
+  $("dish-ing-loading").classList.remove("hidden");
+  $("dish-ing-step2").classList.add("hidden");
+  $("recipe-result-card").classList.add("hidden");
+
+  try {
+    const cacheKey = await hashCacheObj({
+      mode: "dish_blueprint",
+      dish: dishQuery.toLowerCase(),
+      appliances: [...appliances].sort()
+    });
+    const localKey = `rcache_${cacheKey}`;
+
+    let blueprint = await checkCaches(localKey, cacheKey);
+
+    if (!blueprint) {
+      const systemPrompt = `You are a practical Indian Home Cooking & Weight-Loss Chef.
+When a user asks to make a specific dish:
+1. NEVER include maida (refined flour / all-purpose flour) in mustHave or optional ingredients. Automatically swap to whole wheat atta, besan, moong dal, oats, suji, or millets.
+2. Adapt the dish for simple HOME-STYLE low-oil cooking using ONLY these appliances: ${appliances.join(", ")}.
+3. Split ingredients cleanly into:
+   - mustHave: essential core ingredients & basic spices needed for this dish (keep concise, 5-10 items).
+   - optional: flavor boosters, garnishes, or healthy add-ins (4-8 items).
+4. In adaptationNote, mention any healthy swap (like zero maida/cream) or how it adapts to their appliances.`;
+
+      const userPrompt = `Dish requested: "${dishQuery}"
+Available kitchen appliances: ${appliances.join(", ")}
+List the mustHave and optional ingredients for a healthy home-style version.`;
+
+      const blueprintSchema = {
+        type: "object",
+        properties: {
+          cleanDishTitle: { type: "string" },
+          adaptationNote: { type: "string" },
+          mustHave: { type: "array", items: { type: "string" } },
+          optional: { type: "array", items: { type: "string" } }
+        },
+        required: ["cleanDishTitle", "adaptationNote", "mustHave", "optional"]
+      };
+
+      blueprint = await callGeminiWithNoMaida(apiKey, userPrompt, systemPrompt, blueprintSchema);
+      saveToCaches(localKey, cacheKey, blueprint);
+    }
+
+    state.dishQuery = blueprint.cleanDishTitle || dishQuery;
+    state.dishMustItems = (blueprint.mustHave || []).filter((x) => !containsMaida(x));
+    state.dishOptItems = (blueprint.optional || []).filter((x) => !containsMaida(x));
+
+    // Pre-check Must-Haves + any Optional item already in user's Home pantry
+    const pantryLower = new Set(Array.from(state.selectedIngredients).map((x) => x.toLowerCase()));
+    state.dishCheckedItems = new Set(state.dishMustItems);
+    state.dishOptItems.forEach((opt) => {
+      const optLow = opt.toLowerCase();
+      for (const p of pantryLower) {
+        if (optLow.includes(p) || p.includes(optLow)) {
+          state.dishCheckedItems.add(opt);
+          break;
+        }
+      }
+    });
+
+    $("dish-step2-title").textContent = `2. Ingredients for ${state.dishQuery}`;
+    if (blueprint.adaptationNote) {
+      $("dish-swap-note").textContent = blueprint.adaptationNote;
+      $("dish-swap-note").classList.remove("hidden");
+    } else {
+      $("dish-swap-note").classList.add("hidden");
+    }
+
+    renderDishIngredientStep();
+    $("dish-ing-step2").classList.remove("hidden");
+  } catch (err) {
+    showToast("Could not load ingredients: " + err.message);
+  } finally {
+    $("btn-fetch-dish-ings").disabled = false;
+    $("dish-ing-loading").classList.add("hidden");
+  }
+});
+
+$("btn-dish-add-extra").addEventListener("click", addDishExtra);
+$("dish-extra-input").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") { e.preventDefault(); addDishExtra(); }
+});
+
+function addDishExtra() {
+  const val = $("dish-extra-input").value.trim();
+  if (!val) return;
+  if (containsMaida(val)) {
+    $("dish-extra-input").value = "";
+    return showToast("Maida is blocked! Try whole wheat atta, besan, or oats.");
+  }
+  if (!state.dishOptItems.includes(val) && !state.dishMustItems.includes(val)) {
+    state.dishOptItems.push(val);
+  }
+  state.dishCheckedItems.add(val);
+  $("dish-extra-input").value = "";
+  renderDishIngredientStep();
+}
+
+function renderDishIngredientStep() {
+  const renderList = (elId, items) => {
+    const wrap = $(elId);
+    wrap.innerHTML = "";
+    items.forEach((item) => {
+      const checked = state.dishCheckedItems.has(item);
+      const lbl = document.createElement("label");
+      lbl.className = `ing-item ${checked ? "checked" : ""}`;
+      lbl.innerHTML = `<input type="checkbox" ${checked ? "checked" : ""} /><span>${escapeHtml(item)}</span>`;
+      lbl.querySelector("input").addEventListener("change", (e) => {
+        if (e.target.checked) state.dishCheckedItems.add(item);
+        else state.dishCheckedItems.delete(item);
+        lbl.classList.toggle("checked", e.target.checked);
+      });
+      wrap.appendChild(lbl);
+    });
+  };
+
+  renderList("dish-must-list", state.dishMustItems);
+  renderList("dish-opt-list", state.dishOptItems);
+}
+
+$("btn-generate-from-dish").addEventListener("click", async () => {
+  const home = getActiveHome();
+  if (!home) return;
+  const apiKey = home.geminiApiKey?.trim();
+  if (!apiKey) return showToast("Add your Gemini key in Profile first.");
+
+  const finalized = Array.from(state.dishCheckedItems);
+  if (finalized.length === 0) return showToast("Check at least a few ingredients you have!");
+
+  const missingMust = state.dishMustItems.filter((m) => !state.dishCheckedItems.has(m));
+  const appliances = getActiveApplianceNames();
+
+  $("btn-generate-from-dish").disabled = true;
+  $("recipe-loading").classList.remove("hidden");
+  $("recipe-result-card").classList.add("hidden");
+
+  try {
+    const cacheKey = await hashCacheObj({
+      mode: "specific_dish_recipe",
+      dish: state.dishQuery.toLowerCase(),
+      finalized: finalized.map((s) => s.toLowerCase()).sort(),
+      appliances: [...appliances].sort(),
+      mealWeight: state.mealWeight,
+      prepMode: state.prepMode,
+      servings: state.servings
+    });
+    const localKey = `rcache_${cacheKey}`;
+
+    const cached = await checkCaches(localKey, cacheKey);
+    if (cached) {
+      state.lastRecipe = cached;
+      return renderRecipeCard(cached);
+    }
+
+    const systemPrompt = `You are a warm, practical Indian Home Cooking & Weight-Loss Nutrition Chef.
+STRICT RULES:
+1. NEVER suggest maida (refined flour / all-purpose flour) anywhere.
+2. Focus ONLY on simple, everyday Indian HOME-STYLE cooking—low oil, minimal ghee/butter, weight-loss friendly.
+3. ONLY use cooking steps possible with the user's appliances: ${appliances.join(", ")}.
+4. ONLY use the finalized ingredients the user actually checked (plus plain drinking water). If any usual ingredient is missing, gracefully adapt or use smart home-style substitutes from what they DO have—do NOT sneak in unchecked items.
+5. Scale every ingredient quantity accurately for ${state.servings} people (1.5 = 1 full + 1 light portion) with exact household units (tsp, tbsp, g, cups).
+6. Calculate realistic nutrition macros (Calories, Protein, Carbs, Fat, Fiber) for the ENTIRE PREPARED MEAL IN FULL.`;
+
+    const userPrompt = `Write the final home-style recipe for "${state.dishQuery}":
+- Appliances Available: ${appliances.join(", ")}
+- Finalized Ingredients User Has: ${finalized.join(", ")}
+${missingMust.length ? `- Missing Must-Have Items (do NOT use these, adapt cleanly): ${missingMust.join(", ")}` : ""}
+- Meal Weight: ${state.mealWeight} | Prep Mode: ${state.prepMode} | People: ${state.servings}`;
+
+    const recipe = await callGeminiWithNoMaida(apiKey, userPrompt, systemPrompt, RECIPE_SCHEMA);
+    const fullRecipe = {
+      ...recipe,
+      servings: state.servings,
+      mealType: state.dishQuery,
+      prepMode: state.prepMode
+    };
+
+    saveToCaches(localKey, cacheKey, fullRecipe);
+    state.lastRecipe = fullRecipe;
+    renderRecipeCard(fullRecipe);
+  } catch (err) {
+    showToast("AI Chef error: " + err.message);
+  } finally {
+    $("btn-generate-from-dish").disabled = false;
+    $("recipe-loading").classList.add("hidden");
+  }
+});
+
+// Cache & Gemini Helpers
+async function checkCaches(localKey, cacheKey) {
+  const localCached = localStorage.getItem(localKey);
+  if (localCached) {
+    const parsed = JSON.parse(localCached);
+    if (!containsMaida(JSON.stringify(parsed))) {
+      showToast("⚡ Loaded instantly from device cache!");
+      return parsed;
+    }
+  }
+  const cacheSnap = await getDoc(doc(db, "recipeCache", cacheKey));
+  if (cacheSnap.exists()) {
+    const cached = cacheSnap.data().recipe;
+    if (cached && !containsMaida(JSON.stringify(cached))) {
+      localStorage.setItem(localKey, JSON.stringify(cached));
+      showToast("⚡ Served from shared recipe cache!");
+      return cached;
+    }
+  }
+  return null;
+}
+
+function saveToCaches(localKey, cacheKey, payload) {
+  localStorage.setItem(localKey, JSON.stringify(payload));
+  setDoc(doc(db, "recipeCache", cacheKey), { recipe: payload, createdAt: serverTimestamp() }).catch(() => {});
+}
+
+async function callGeminiWithNoMaida(apiKey, userPrompt, systemPrompt, schema) {
+  let out = await callGeminiRaw(apiKey, userPrompt, { systemPrompt, schema });
+  if (containsMaida(JSON.stringify(out))) {
+    out = await callGeminiRaw(
+      apiKey,
+      userPrompt + "\nCRITICAL: Your previous response mentioned maida. Regenerate completely WITHOUT maida.",
+      { systemPrompt, schema }
+    );
+  }
+  if (containsMaida(JSON.stringify(out))) {
+    throw new Error("Response violated the No-Maida rule. Please try again.");
+  }
+  return out;
 }
 
 function extractGeminiText(data) {

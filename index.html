@@ -113,6 +113,7 @@
         <button id="btn-install-pwa" class="btn btn-chip hidden" type="button">+ Install App</button>
       </header>
 
+      <!-- HOME TAB -->
       <main id="tab-home" class="tab-content">
         <section id="invites-section" class="card invite-card hidden">
           <div class="section-header">
@@ -155,6 +156,7 @@
         </section>
       </main>
 
+      <!-- COOK / AI CHEF TAB -->
       <main id="tab-cook" class="tab-content hidden">
         <section class="card chef-banner">
           <div class="section-header" style="margin-bottom:8px;">
@@ -176,6 +178,7 @@
           </div>
         </section>
 
+        <!-- MODE A: FROM INGREDIENTS -->
         <div id="cook-panel-ingredients" class="stack">
           <section class="card">
             <div class="section-header">
@@ -258,6 +261,7 @@
           </section>
         </div>
 
+        <!-- MODE B: MAKE A SPECIFIC DISH -->
         <div id="cook-panel-dish" class="stack hidden">
           <section class="card stack">
             <div>
@@ -374,10 +378,8 @@
           </div>
 
           <div class="recipe-section">
-            <div class="section-header" style="margin-bottom:6px;">
-              <h4 style="margin:0;">Simple Home-Style Steps</h4>
-              <span class="muted small">Tap dotted words for meaning</span>
-            </div>
+            <h4 style="margin-bottom:2px;">Simple Home-Style Steps</h4>
+            <p class="muted small" style="margin:0 0 8px;">Tap any dotted word to see what it means.</p>
             <ol id="res-steps" class="steps-list"></ol>
           </div>
 
@@ -401,6 +403,7 @@
         </section>
       </main>
 
+      <!-- PROFILE TAB -->
       <main id="tab-profile" class="tab-content hidden">
         <section class="card">
           <h3>My Profile</h3>
@@ -491,6 +494,6 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script type="module" src="./app.js?v=5"></script>
+  <script type="module" src="./app.js?v=6"></script>
 </body>
 </html>

@@ -43,8 +43,8 @@ const googleProvider = new GoogleAuthProvider();
 setPersistence(auth, browserLocalPersistence).catch(console.error);
 
 const MAX_MEMBERS_PER_HOME = 10;
+const RECIPE_FORMAT_VERSION = 2;
 
-// Fastest Gemini Free-Tier Models first (via /v1beta/interactions)
 const GEMINI_MODELS = [
   { id: "gemini-3.5-flash-lite", thinking: "minimal" },
   { id: "gemini-helium", thinking: "minimal" },
@@ -77,7 +77,7 @@ const INGREDIENT_CATALOG = [
       "Paneer", "Low-fat Paneer", "Tofu", "Eggs", "Egg Whites",
       "Chicken Breast", "Boneless Chicken", "Curry-cut Chicken",
       "Curd / Dahi", "Hung Curd", "Greek Yogurt", "Milk",
-      "Buttermilk / Chaas", "Low-fat Cheese / Mozzarella", "Soya Chunks"
+      "Buttermilk / Chaas", "Low-fat Cheese / Mozzarella", "Soya Chunks", "Protein Powder"
     ]
   },
   {
@@ -92,19 +92,31 @@ const INGREDIENT_CATALOG = [
     category: "Flours, Grains & Millets (No Maida)",
     items: [
       "Besan (Chickpea Flour)", "Whole Wheat Atta", "Rolled Oats", "Oats Flour",
-      "Suji / Rava", "Rice", "Brown Rice", "Poha", "Daliya (Broken Wheat)",
-      "Dosa / Idli Batter", "Ragi Flour", "Jowar Flour", "Bajra Flour", "Quinoa"
+      "Suji / Rava", "Idli Rava", "Rice", "Brown Rice", "Poha", "Daliya (Broken Wheat)",
+      "Vermicelli (Seviyan)", "Sabudana", "Makhana (Fox Nuts)", "Murmura (Puffed Rice)",
+      "Dosa / Idli Batter", "Whole Wheat Bread", "Ragi Flour", "Jowar Flour", "Bajra Flour", "Quinoa"
     ]
   },
   {
-    category: "Vegetables & Greens",
+    category: "Beverages, Baking & Sweeteners",
+    items: [
+      "Tea Leaves (Chai Patti)", "Green Tea", "Coffee Powder", "Filter Coffee",
+      "Cocoa Powder", "Dark Chocolate / Choco Chips", "Baking Powder", "Baking Soda",
+      "Eno / Fruit Salt", "Vanilla Essence", "Sugar", "Brown Sugar",
+      "Jaggery / Gud", "Honey", "Dates (Khajoor)", "Stevia",
+      "Coconut Milk", "Almond Milk", "Rose Water", "Saffron (Kesar)"
+    ]
+  },
+  {
+    category: "Vegetables & Fruits",
     items: [
       "Onion", "Tomato", "Garlic", "Ginger", "Green Chilli", "Coriander Leaves",
       "Curry Leaves", "Mint Leaves", "Palak (Spinach)", "Bhindi (Okra)",
       "Potato (Aloo)", "Sweet Potato", "Capsicum", "Bell Peppers (Red/Yellow)",
       "Carrot", "Beans", "Green Peas", "Gobhi (Cauliflower)", "Cabbage",
       "Broccoli", "Mushroom", "Lauki (Bottle Gourd)", "Tori (Ridge Gourd)",
-      "Baingan (Eggplant)", "Beetroot", "Cucumber", "Sweet Corn", "Methi Leaves", "Lemon"
+      "Baingan (Eggplant)", "Beetroot", "Cucumber", "Sweet Corn", "Methi Leaves",
+      "Lemon", "Banana", "Apple", "Mango", "Berries"
     ]
   },
   {
@@ -117,16 +129,18 @@ const INGREDIENT_CATALOG = [
       "Chaat Masala", "Black Pepper", "Rai (Mustard Seeds)", "Hing (Asafoetida)",
       "Kasuri Methi", "Ajwain (Carom Seeds)", "Saunf (Fennel)", "Methi Dana",
       "Tej Patta (Bay Leaf)", "Dalchini (Cinnamon)", "Laung (Cloves)",
-      "Elaichi (Cardamom)", "Amchur (Dry Mango)", "Oregano / Italian Herbs", "Chilli Flakes"
+      "Elaichi (Cardamom)", "Cardamom Powder", "Nutmeg (Jaiphal)",
+      "Amchur (Dry Mango)", "Oregano / Italian Herbs", "Chilli Flakes"
     ]
   },
   {
-    category: "Oils, Condiments & Extras",
+    category: "Oils, Nuts, Seeds & Condiments",
     items: [
       "Mustard Oil", "Olive Oil", "Groundnut / Cooking Oil", "Desi Ghee",
       "Butter", "Tomato Puree / Passata", "Green Chutney", "Tamarind (Imli)",
-      "Peanuts", "Almonds", "Cashews", "Sesame Seeds (Til)", "Chia / Flax Seeds",
-      "Soy Sauce", "Vinegar", "Honey", "Jaggery (Gud)"
+      "Peanuts", "Almonds", "Cashews", "Walnuts", "Raisins (Kishmish)",
+      "Fresh / Desiccated Coconut", "Sesame Seeds (Til)", "Chia / Flax Seeds",
+      "Pumpkin / Sunflower Seeds", "Soy Sauce", "Vinegar"
     ]
   }
 ];
@@ -137,6 +151,19 @@ const BASIC_SPICES_PRESET = [
   "Black Pepper", "Onion", "Tomato", "Ginger", "Garlic", "Green Chilli",
   "Coriander Leaves", "Groundnut / Cooking Oil"
 ];
+
+const VESSEL_ICON_MAP = {
+  katori: "🥣",
+  big_mug: "🥛",
+  measuring_cup: "🥛",
+  chai_cup: "☕",
+  glass: "🥛",
+  tablespoon: "🥄",
+  teaspoon: "🥄",
+  grams: "⚖️",
+  piece: "🔢",
+  pinch: "🤏"
+};
 
 const state = {
   authUser: null,
@@ -165,7 +192,8 @@ const state = {
   dishMustItems: [],
   dishOptItems: [],
   dishCheckedItems: new Set(),
-  dishExtraItems: []
+  dishExtraItems: [],
+  activeGlossary: []
 };
 
 const $ = (id) => document.getElementById(id);
@@ -219,7 +247,31 @@ function cleanupListeners() {
   if (state.unsubFavs) { state.unsubFavs(); state.unsubFavs = null; }
 }
 
-// PWA Install Prompt
+document.addEventListener("click", (e) => {
+  const pop = $("term-popover");
+  if (!pop || pop.classList.contains("hidden")) return;
+  if (pop.contains(e.target) || e.target.closest(".term-link")) return;
+  pop.classList.add("hidden");
+});
+
+function openTermPopover(btnEl, termObj) {
+  const pop = $("term-popover");
+  $("term-popover-title").textContent = termObj.term;
+  $("term-popover-body").textContent = termObj.explanation;
+  pop.classList.remove("hidden");
+
+  const rect = btnEl.getBoundingClientRect();
+  const popW = Math.min(290, window.innerWidth - 24);
+  const left = Math.max(12, Math.min(rect.left, window.innerWidth - popW - 12));
+  const popH = pop.offsetHeight || 90;
+  let top = rect.bottom + 8;
+  if (top + popH > window.innerHeight - 76) {
+    top = Math.max(12, rect.top - popH - 8);
+  }
+  pop.style.left = `${left}px`;
+  pop.style.top = `${top}px`;
+}
+
 window.addEventListener("beforeinstallprompt", (e) => {
   e.preventDefault();
   state.deferredInstallPrompt = e;
@@ -234,7 +286,6 @@ $("btn-install-pwa").addEventListener("click", async () => {
   $("btn-install-pwa").classList.add("hidden");
 });
 
-// Auth UI
 $("tab-login").addEventListener("click", () => setAuthMode("login"));
 $("tab-register").addEventListener("click", () => setAuthMode("register"));
 
@@ -438,7 +489,6 @@ async function completeUserProfile(user, name, phone) {
   localStorage.setItem("activeHomeId", state.activeHomeId);
 }
 
-// Enter Main App
 function enterMainApp() {
   showScreen("view-main");
   renderProfileInfo();
@@ -669,10 +719,6 @@ function renderAppliances(home) {
   });
 }
 
-// ==========================================
-// COOK TAB: MODE SWITCHER, CACHING & AI CHEF
-// ==========================================
-
 $("mode-by-ingredients").addEventListener("click", () => setCookMode("ingredients"));
 $("mode-by-dish").addEventListener("click", () => setCookMode("dish"));
 
@@ -739,7 +785,6 @@ $("btn-test-key").addEventListener("click", async () => {
   }
 });
 
-// Shared Synced Preference Selectors
 function syncPrefButtons(groupIds, stateKey, val) {
   state[stateKey] = val;
   groupIds.forEach((id) => {
@@ -766,7 +811,6 @@ bindSyncedSegGroups(["opt-meal-weight", "dish-opt-meal-weight"], "mealWeight");
 bindSyncedSegGroups(["opt-prep-mode", "dish-opt-prep-mode"], "prepMode");
 bindSyncedSegGroups(["opt-servings", "dish-opt-servings"], "servings");
 
-// Mode A: Ingredients Browser
 $("ing-search").addEventListener("input", (e) => {
   state.ingSearch = e.target.value.trim().toLowerCase();
   renderIngredientsBrowser();
@@ -885,7 +929,7 @@ function renderIngredientsBrowser() {
 }
 
 async function hashCacheObj(obj) {
-  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(obj)));
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify({ v: RECIPE_FORMAT_VERSION, ...obj })));
   return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 32);
 }
 
@@ -912,20 +956,46 @@ const RECIPE_SCHEMA = {
       type: "array",
       items: {
         type: "object",
-        properties: { item: { type: "string" }, quantity: { type: "string" } },
-        required: ["item", "quantity"]
+        properties: {
+          item: { type: "string" },
+          quantity: { type: "string" },
+          vesselType: { type: "string" }
+        },
+        required: ["item", "quantity", "vesselType"]
       }
     },
     steps: { type: "array", items: { type: "string" } },
+    glossary: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          term: { type: "string" },
+          explanation: { type: "string" }
+        },
+        required: ["term", "explanation"]
+      }
+    },
     healthyOrStorageTip: { type: "string" }
   },
   required: [
     "dishName", "tagline", "cookingTimeMinutes", "appliancesUsed",
-    "totalNutrition", "portionGuide", "ingredientsWithQty", "steps", "healthyOrStorageTip"
+    "totalNutrition", "portionGuide", "ingredientsWithQty", "steps", "glossary", "healthyOrStorageTip"
   ]
 };
 
-// MODE A: Suggest Dish from Selected Ingredients
+const SHARED_CHEF_RULES = `
+MEASUREMENT CLARITY RULE:
+- NEVER write a vague "1 cup" alone! In India "cup" can mean a chai cup, big coffee mug, or katori.
+- Always state the exact Indian vessel AND tablespoon/teaspoon or gram equivalent, e.g.:
+  "1 katori (~150 ml / 10 tbsp)", "1 big mug (~240 ml / 16 tbsp)", "1 chai cup (~120 ml / 8 tbsp)", "2 tbsp (6 tsp)", "150 g".
+- Set vesselType on each ingredient to one of: "katori", "big_mug", "chai_cup", "tablespoon", "teaspoon", "grams", "piece", "pinch".
+
+INLINE STEP QUANTITIES & TERMINOLOGY RULE:
+- In EVERY step, include the exact quantity right next to each ingredient in parentheses, e.g.: "Whisk rava (1 katori / ~10 tbsp) and curd (4 tbsp) until smooth."
+- Be super explicit about special setups (for example, if baking in a pressure cooker: state clearly "do NOT add water to the cooker, remove the whistle & rubber gasket, place a salt layer or stand at the bottom for dry baking").
+- Whenever a step uses any specialized cooking term or technique that an Indian home cook might not know (e.g., "dry baking", "tadka", "bhuna", "dum", "blanching", "folding gently", "preheating", "double boiler", "ribbon stage", "hung curd"), include that exact phrase in the step AND add it to "glossary" with a crisp explanation in 30 words or fewer.`;
+
 $("btn-generate-recipe").addEventListener("click", () => generateRecipeFromIngredients(false));
 $("btn-another-recipe").addEventListener("click", () => generateRecipeFromIngredients(true));
 
@@ -984,8 +1054,9 @@ RULES:
 3. ONLY use cooking methods possible with: ${appliances.join(", ")}.
 4. Primarily use the user's selected ingredients & spices (plain water is always available).
 5. Know classic & healthy Indian dishes: dosa, sambar, paneer butter masala, chole, kala chana, rajma, bhindi fry, aloo bhindi, dal palak, dal tadka, chilla, chilla pizza, chilla quesadilla, chicken breast, chicken masala, butter chicken, egg masala, egg bhurji, omelette.
-6. Scale every ingredient accurately for ${state.servings} people (1.5 = 1 full + 1 light portion) with exact household units (tsp, tbsp, g, cups).
-7. Calculate nutrition macros (Calories, Protein, Carbs, Fat, Fiber) for the ENTIRE PREPARED MEAL IN FULL.`;
+6. Scale every ingredient accurately for ${state.servings} people (1.5 = 1 full + 1 light portion).
+7. Calculate nutrition macros (Calories, Protein, Carbs, Fat, Fiber) for the ENTIRE PREPARED MEAL IN FULL.
+${SHARED_CHEF_RULES}`;
 
     const userPrompt = `Plan 1 healthy Indian home-style dish:
 - Appliances: ${appliances.join(", ")}
@@ -1008,10 +1079,6 @@ ${state.recentDishNames.length ? `- Do NOT repeat: ${state.recentDishNames.join(
     $("recipe-loading").classList.add("hidden");
   }
 }
-
-// ==========================================
-// MODE B: SPECIFIC DISH (2-STEP FLOW)
-// ==========================================
 
 $("form-dish-lookup").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -1194,8 +1261,9 @@ RULES:
 2. Simple, low-oil Indian HOME-STYLE cooking only.
 3. ONLY use cooking steps possible with: ${appliances.join(", ")}.
 4. ONLY use the finalized ingredients the user actually checked (plus plain water). Adapt cleanly if a must-have item is missing.
-5. Scale every ingredient quantity accurately for ${state.servings} people (1.5 = 1 full + 1 light portion) with exact household units.
-6. Calculate realistic nutrition macros (Calories, Protein, Carbs, Fat, Fiber) for the ENTIRE PREPARED MEAL IN FULL.`;
+5. Scale every ingredient accurately for ${state.servings} people (1.5 = 1 full + 1 light portion).
+6. Calculate realistic nutrition macros (Calories, Protein, Carbs, Fat, Fiber) for the ENTIRE PREPARED MEAL IN FULL.
+${SHARED_CHEF_RULES}`;
 
     const userPrompt = `Write the final home-style recipe for "${state.dishQuery}":
 - Appliances: ${appliances.join(", ")}
@@ -1222,7 +1290,6 @@ ${missingMust.length ? `- Missing Items (do NOT use): ${missingMust.join(", ")}`
   }
 });
 
-// Cache & Gemini Helpers
 async function checkCaches(localKey, cacheKey) {
   const localCached = localStorage.getItem(localKey);
   if (localCached) {
@@ -1328,7 +1395,7 @@ async function callGeminiRaw(apiKey, userPrompt, opts) {
       let text = extractGeminiText(data).trim();
       if (!text) throw new Error("Empty response from Gemini.");
       if (opts?.schema) {
-        text = text.replace(/^```json\s*/i, "").replace(/```$/i, "").trim();
+        text = text.replace(/^\x60{3}(?:json)?\s*/i, "").replace(/\x60{3}$/i, "").trim();
         return JSON.parse(text);
       }
       return text;
@@ -1345,7 +1412,51 @@ async function callGeminiRaw(apiKey, userPrompt, opts) {
   throw lastErr || new Error("No Gemini model responded in time.");
 }
 
+function getVesselIcon(vesselType, qtyStr) {
+  const key = String(vesselType || "").toLowerCase().trim();
+  if (VESSEL_ICON_MAP[key]) return VESSEL_ICON_MAP[key];
+  const q = String(qtyStr || "").toLowerCase();
+  if (q.includes("katori") || q.includes("bowl")) return "🥣";
+  if (q.includes("chai")) return "☕";
+  if (q.includes("mug") || q.includes("cup") || q.includes("glass")) return "🥛";
+  if (q.includes("tbsp") || q.includes("tsp") || q.includes("spoon")) return "🥄";
+  if (q.includes("pinch")) return "🤏";
+  if (q.includes("g") || q.includes("ml") || q.includes("kg")) return "⚖️";
+  return "🧂";
+}
+
+function formatStepHtml(stepText, glossary) {
+  let html = escapeHtml(stepText);
+  const tokens = [];
+
+  const sortedTerms = (glossary || [])
+    .map((g, idx) => ({ ...g, idx }))
+    .filter((g) => g.term && g.explanation)
+    .sort((a, b) => b.term.length - a.term.length);
+
+  sortedTerms.forEach((g) => {
+    const escapedTerm = escapeHtml(g.term).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const regex = new RegExp(`\\b(${escapedTerm})\\b`, "gi");
+    html = html.replace(regex, (match) => {
+      const token = `@@GTERM_${tokens.length}@@`;
+      tokens.push(`<button type="button" class="term-link" data-gidx="${g.idx}">${match}</button>`);
+      return token;
+    });
+  });
+
+  html = html.replace(/\(([^()]*\d[^()]*)\)/g, '<span class="step-qty">($1)</span>');
+
+  tokens.forEach((replacement, i) => {
+    html = html.replace(`@@GTERM_${i}@@`, replacement);
+  });
+
+  return html;
+}
+
 function renderRecipeCard(r) {
+  $("term-popover").classList.add("hidden");
+  state.activeGlossary = Array.isArray(r.glossary) ? r.glossary : [];
+
   $("res-style-badge").textContent = `${r.mealType} • ${r.prepMode} • Home-Style`;
   $("res-title").textContent = r.dishName;
   $("res-subtitle").textContent = r.tagline;
@@ -1372,12 +1483,24 @@ function renderRecipeCard(r) {
   }
 
   $("res-ingredients").innerHTML = (r.ingredientsWithQty || [])
-    .map((ing) => `<li><strong>${escapeHtml(ing.quantity)}</strong> — ${escapeHtml(ing.item)}</li>`)
+    .map((ing) => {
+      const icon = getVesselIcon(ing.vesselType, ing.quantity);
+      return `<li><span class="ing-vessel-icon" title="${escapeHtml(ing.vesselType || "")}">${icon}</span><span><strong>${escapeHtml(ing.quantity)}</strong> — ${escapeHtml(ing.item)}</span></li>`;
+    })
     .join("");
 
-  $("res-steps").innerHTML = (r.steps || [])
-    .map((s) => `<li>${escapeHtml(s)}</li>`)
+  const stepsEl = $("res-steps");
+  stepsEl.innerHTML = (r.steps || [])
+    .map((s) => `<li>${formatStepHtml(s, state.activeGlossary)}</li>`)
     .join("");
+
+  stepsEl.querySelectorAll(".term-link").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const g = state.activeGlossary[Number(btn.dataset.gidx)];
+      if (g) openTermPopover(btn, g);
+    });
+  });
 
   if (r.healthyOrStorageTip) {
     $("res-tips").textContent = r.healthyOrStorageTip;
@@ -1534,6 +1657,7 @@ $("nav-cook").addEventListener("click", () => switchTab("cook"));
 $("nav-profile").addEventListener("click", () => switchTab("profile"));
 
 function switchTab(tab) {
+  $("term-popover").classList.add("hidden");
   $("tab-home").classList.toggle("hidden", tab !== "home");
   $("tab-cook").classList.toggle("hidden", tab !== "cook");
   $("tab-profile").classList.toggle("hidden", tab !== "profile");

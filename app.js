@@ -43,12 +43,39 @@ const googleProvider = new GoogleAuthProvider();
 setPersistence(auth, browserLocalPersistence).catch(console.error);
 
 const MAX_MEMBERS_PER_HOME = 10;
-const RECIPE_FORMAT_VERSION = 2;
+const RECIPE_FORMAT_VERSION = 3;
 
 const GEMINI_MODELS = [
-  { id: "gemini-3.5-flash-lite", thinking: "minimal" },
-  { id: "gemini-helium", thinking: "minimal" },
+  { id: "gemini-3.5-flash-lite", thinking: "low" },
+  { id: "gemini-helium", thinking: "low" },
   { id: "gemini-4-hydrogen", thinking: "low" }
+];
+
+const BUILTIN_COOKING_GLOSSARY = [
+  { term: "dry baking", explanation: "Baking in a cooker/kadhai WITHOUT water—using a stand or salt base with whistle & gasket removed so dry heat acts like an oven." },
+  { term: "gasket and whistle", explanation: "Remove both rubber gasket and whistle so the cooker doesn't build steam pressure, letting dry oven-like heat bake the cake." },
+  { term: "whistle and gasket", explanation: "Remove both whistle and rubber gasket so the cooker acts like a dry oven instead of steaming under pressure." },
+  { term: "preheat", explanation: "Warming the empty cooker or pan for 8–10 minutes first so batter starts rising evenly the moment it goes in." },
+  { term: "preheating", explanation: "Warming the empty cooker or pan first so the dish cooks evenly and rises properly right away." },
+  { term: "preheated", explanation: "Already warmed up before placing food inside, ensuring even baking and crispness." },
+  { term: "fold in", explanation: "Gently cutting through and turning batter from bottom to top with a spoon so air bubbles stay trapped for fluffiness." },
+  { term: "folding", explanation: "Gently mixing from bottom to top instead of stirring fast, keeping trapped air inside for a soft, fluffy texture." },
+  { term: "fold", explanation: "Gently turning batter over from bottom to top to combine dry flour without knocking out trapped air." },
+  { term: "whisk", explanation: "Beating ingredients briskly with a fork or wire whisk until smooth, airy, and lump-free." },
+  { term: "whisking", explanation: "Beating briskly to blend wet ingredients smoothly and trap light air." },
+  { term: "grease", explanation: "Brushing a thin layer of oil or ghee inside the tin/pan so the dish pops out easily without sticking." },
+  { term: "greasing", explanation: "Coating the pan lightly with oil or ghee to prevent sticking." },
+  { term: "tadka", explanation: "Tempering whole spices like jeera or rai in hot oil/ghee for a few seconds to release aroma before adding to dal or sabzi." },
+  { term: "tempering", explanation: "Crackling whole spices briefly in hot oil/ghee to unlock flavor." },
+  { term: "bhuna", explanation: "Slow-sauteing onion, tomato, and spices until moisture dries and oil just begins to separate for deep flavor." },
+  { term: "simmer", explanation: "Cooking gently on low flame with tiny bubbles, letting flavors blend without boiling dry or burning." },
+  { term: "simmering", explanation: "Gentle low-flame cooking so gravies thicken and flavors deepen evenly." },
+  { term: "dum", explanation: "Slow-cooking in a tightly covered pot on very low flame so steam finishes cooking gently inside." },
+  { term: "blanching", explanation: "Dropping veggies/greens in boiling water for 1–2 minutes, then ice water, to keep bright color and remove rawness." },
+  { term: "hung curd", explanation: "Regular dahi tied in a cloth/strainer for 2–3 hours to drain water, giving thick, creamy texture with far fewer calories." },
+  { term: "double boiler", explanation: "Melting chocolate or custard in a bowl placed over simmering water so direct flame never burns it." },
+  { term: "saute", explanation: "Cooking quickly in minimal oil on medium heat while stirring until softened or lightly browned." },
+  { term: "marinate", explanation: "Coating paneer or chicken in curd and spices for 10–30 mins so it stays juicy and absorbs flavor." }
 ];
 
 const APPLIANCE_LIST = [
@@ -719,6 +746,10 @@ function renderAppliances(home) {
   });
 }
 
+// ==========================================
+// COOK TAB: MODE SWITCHER, CACHING & AI CHEF
+// ==========================================
+
 $("mode-by-ingredients").addEventListener("click", () => setCookMode("ingredients"));
 $("mode-by-dish").addEventListener("click", () => setCookMode("dish"));
 
@@ -954,19 +985,25 @@ const RECIPE_SCHEMA = {
     portionGuide: { type: "string" },
     ingredientsWithQty: {
       type: "array",
+      description: "Each ingredient MUST specify exact Indian vessel + tbsp/tsp/g equivalent, never plain '1 cup'.",
       items: {
         type: "object",
         properties: {
           item: { type: "string" },
-          quantity: { type: "string" },
-          vesselType: { type: "string" }
+          quantity: { type: "string", description: "Example: '1 katori (~150 ml / 10 tbsp)' or '2 tbsp (6 tsp)'" },
+          vesselType: { type: "string", description: "One of: katori, big_mug, chai_cup, tablespoon, teaspoon, grams, piece, pinch" }
         },
         required: ["item", "quantity", "vesselType"]
       }
     },
-    steps: { type: "array", items: { type: "string" } },
+    steps: {
+      type: "array",
+      description: "MANDATORY: Put ingredient quantities in parentheses inside EVERY step, e.g. 'Whisk suji (1 katori / 10 tbsp) and curd (4 tbsp)'. Explicitly name techniques like 'dry baking', 'tadka', 'bhuna', 'preheat', 'fold in'.",
+      items: { type: "string" }
+    },
     glossary: {
       type: "array",
+      description: "2 to 5 unfamiliar cooking terms/techniques appearing verbatim in steps (e.g. 'dry baking', 'gasket and whistle', 'preheat', 'fold', 'tadka') with <=30 word explanations.",
       items: {
         type: "object",
         properties: {
@@ -986,15 +1023,14 @@ const RECIPE_SCHEMA = {
 
 const SHARED_CHEF_RULES = `
 MEASUREMENT CLARITY RULE:
-- NEVER write a vague "1 cup" alone! In India "cup" can mean a chai cup, big coffee mug, or katori.
-- Always state the exact Indian vessel AND tablespoon/teaspoon or gram equivalent, e.g.:
-  "1 katori (~150 ml / 10 tbsp)", "1 big mug (~240 ml / 16 tbsp)", "1 chai cup (~120 ml / 8 tbsp)", "2 tbsp (6 tsp)", "150 g".
+- NEVER write a vague "1 cup" alone! Always clarify the Indian vessel AND tablespoon/teaspoon or gram equivalent:
+  e.g. "1 katori (~150 ml / 10 tbsp)", "1 big mug (~240 ml / 16 tbsp)", "1 chai cup (~120 ml / 8 tbsp)", "2 tbsp (6 tsp)".
 - Set vesselType on each ingredient to one of: "katori", "big_mug", "chai_cup", "tablespoon", "teaspoon", "grams", "piece", "pinch".
 
 INLINE STEP QUANTITIES & TERMINOLOGY RULE:
-- In EVERY step, include the exact quantity right next to each ingredient in parentheses, e.g.: "Whisk rava (1 katori / ~10 tbsp) and curd (4 tbsp) until smooth."
-- Be super explicit about special setups (for example, if baking in a pressure cooker: state clearly "do NOT add water to the cooker, remove the whistle & rubber gasket, place a salt layer or stand at the bottom for dry baking").
-- Whenever a step uses any specialized cooking term or technique that an Indian home cook might not know (e.g., "dry baking", "tadka", "bhuna", "dum", "blanching", "folding gently", "preheating", "double boiler", "ribbon stage", "hung curd"), include that exact phrase in the step AND add it to "glossary" with a crisp explanation in 30 words or fewer.`;
+- MANDATORY: In EVERY step, write the exact quantity in parentheses right next to each ingredient! Example: "Whisk eggs (2), jaggery powder (4 tbsp), and ghee (1.5 tbsp) until smooth."
+- If baking in a pressure cooker/kadhai without water, explicitly use the phrase "dry baking" AND clarify "do NOT add water, remove the whistle and gasket, and place a salt layer or stand at the bottom".
+- Put 2–5 cooking techniques appearing verbatim in the steps into "glossary" with <=30-word explanations.`;
 
 $("btn-generate-recipe").addEventListener("click", () => generateRecipeFromIngredients(false));
 $("btn-another-recipe").addEventListener("click", () => generateRecipeFromIngredients(true));
@@ -1063,7 +1099,8 @@ ${SHARED_CHEF_RULES}`;
 - Ingredients: ${Array.from(state.selectedIngredients).join(", ")}
 - Meal: ${state.mealType} | ${state.mealWeight} | ${state.prepMode} | People: ${state.servings}
 ${note ? `- Note: ${note}` : ""}
-${state.recentDishNames.length ? `- Do NOT repeat: ${state.recentDishNames.join(", ")}` : ""}`;
+${state.recentDishNames.length ? `- Do NOT repeat: ${state.recentDishNames.join(", ")}` : ""}
+Remember: Put (quantities) inside EVERY step, clarify Indian vessels (katori/big mug/chai cup + tbsp), and include glossary terms.`;
 
     let recipe = await callGeminiWithNoMaida(apiKey, userPrompt, systemPrompt, RECIPE_SCHEMA);
     const fullRecipe = { ...recipe, servings: state.servings, mealType: state.mealType, prepMode: state.prepMode };
@@ -1269,7 +1306,8 @@ ${SHARED_CHEF_RULES}`;
 - Appliances: ${appliances.join(", ")}
 - Finalized Ingredients: ${finalized.join(", ")}
 ${missingMust.length ? `- Missing Items (do NOT use): ${missingMust.join(", ")}` : ""}
-- Meal Weight: ${state.mealWeight} | Prep Mode: ${state.prepMode} | People: ${state.servings}`;
+- Meal Weight: ${state.mealWeight} | Prep Mode: ${state.prepMode} | People: ${state.servings}
+Remember: Put (quantities) inside EVERY step, clarify Indian vessels (katori/big mug/chai cup + tbsp), and include 'dry baking' + glossary terms.`;
 
     const recipe = await callGeminiWithNoMaida(apiKey, userPrompt, systemPrompt, RECIPE_SCHEMA);
     const fullRecipe = {
@@ -1395,7 +1433,7 @@ async function callGeminiRaw(apiKey, userPrompt, opts) {
       let text = extractGeminiText(data).trim();
       if (!text) throw new Error("Empty response from Gemini.");
       if (opts?.schema) {
-        text = text.replace(/^\x60{3}(?:json)?\s*/i, "").replace(/\x60{3}$/i, "").trim();
+        text = text.replace(/^\x60{3}json\s*/i, "").replace(/\x60{3}$/i, "").trim();
         return JSON.parse(text);
       }
       return text;
@@ -1425,13 +1463,27 @@ function getVesselIcon(vesselType, qtyStr) {
   return "🧂";
 }
 
+function buildMergedGlossary(aiGlossary) {
+  const merged = [];
+  const seen = new Set();
+  const addEntry = (g) => {
+    if (!g?.term || !g?.explanation) return;
+    const key = g.term.trim().toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    merged.push({ term: g.term.trim(), explanation: g.explanation.trim() });
+  };
+  (aiGlossary || []).forEach(addEntry);
+  BUILTIN_COOKING_GLOSSARY.forEach(addEntry);
+  return merged;
+}
+
 function formatStepHtml(stepText, glossary) {
   let html = escapeHtml(stepText);
   const tokens = [];
 
   const sortedTerms = (glossary || [])
     .map((g, idx) => ({ ...g, idx }))
-    .filter((g) => g.term && g.explanation)
     .sort((a, b) => b.term.length - a.term.length);
 
   sortedTerms.forEach((g) => {
@@ -1455,7 +1507,7 @@ function formatStepHtml(stepText, glossary) {
 
 function renderRecipeCard(r) {
   $("term-popover").classList.add("hidden");
-  state.activeGlossary = Array.isArray(r.glossary) ? r.glossary : [];
+  state.activeGlossary = buildMergedGlossary(r.glossary);
 
   $("res-style-badge").textContent = `${r.mealType} • ${r.prepMode} • Home-Style`;
   $("res-title").textContent = r.dishName;

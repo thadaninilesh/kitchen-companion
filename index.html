@@ -8,17 +8,15 @@
   <title>Kitchen Companion</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="./styles.css?v=2" />
+  <link rel="stylesheet" href="./styles.css?v=3" />
 </head>
 <body>
   <div id="app">
-    <!-- Loading Screen -->
     <section id="view-loading" class="screen center-screen">
       <div class="spinner"></div>
       <p class="muted">Loading your kitchen...</p>
     </section>
 
-    <!-- Auth Screen -->
     <section id="view-auth" class="screen hidden">
       <div class="auth-card">
         <div class="brand-badge">🥗 Healthy Indian Kitchen</div>
@@ -67,7 +65,6 @@
       </div>
     </section>
 
-    <!-- Email Verification Screen -->
     <section id="view-verify-email" class="screen hidden">
       <div class="auth-card">
         <h2>Verify Your Email</h2>
@@ -84,7 +81,6 @@
       </div>
     </section>
 
-    <!-- Complete Profile Screen -->
     <section id="view-onboarding" class="screen hidden">
       <div class="auth-card">
         <h2>Finish Your Profile</h2>
@@ -108,7 +104,6 @@
       </div>
     </section>
 
-    <!-- Main Logged-In App -->
     <div id="view-main" class="main-shell hidden">
       <header class="top-bar">
         <div>
@@ -118,7 +113,6 @@
         <button id="btn-install-pwa" class="btn btn-chip hidden" type="button">+ Install App</button>
       </header>
 
-      <!-- HOME TAB -->
       <main id="tab-home" class="tab-content">
         <section id="invites-section" class="card invite-card hidden">
           <div class="section-header">
@@ -161,7 +155,6 @@
         </section>
       </main>
 
-      <!-- COOK / AI CHEF TAB -->
       <main id="tab-cook" class="tab-content hidden">
         <section class="card chef-banner">
           <div class="section-header" style="margin-bottom:8px;">
@@ -172,7 +165,6 @@
             <span class="save-badge">No Maida</span>
           </div>
 
-          <!-- Mode Switcher -->
           <div class="tabs-inline" style="margin-bottom:0;">
             <button id="mode-by-ingredients" class="tab-pill active" type="button">🥗 From Ingredients</button>
             <button id="mode-by-dish" class="tab-pill" type="button">📖 Specific Dish</button>
@@ -184,7 +176,6 @@
           </div>
         </section>
 
-        <!-- MODE A: FROM INGREDIENTS -->
         <div id="cook-panel-ingredients" class="stack">
           <section class="card">
             <div class="section-header">
@@ -201,7 +192,7 @@
             </div>
 
             <div class="search-row">
-              <input id="ing-search" type="search" placeholder="Search ingredients or spices (e.g. paneer, chana, jeera...)" />
+              <input id="ing-search" type="search" placeholder="Search ingredients, tea, coffee, cocoa, spices..." />
             </div>
 
             <div class="custom-ing-row">
@@ -267,7 +258,6 @@
           </section>
         </div>
 
-        <!-- MODE B: MAKE A SPECIFIC DISH -->
         <div id="cook-panel-dish" class="stack hidden">
           <section class="card stack">
             <div>
@@ -277,7 +267,7 @@
               </p>
             </div>
             <form id="form-dish-lookup" class="custom-ing-row" style="margin:0;">
-              <input id="dish-query-input" type="text" required placeholder="e.g. Paneer Butter Masala, Chilla Pizza, Rajma..." />
+              <input id="dish-query-input" type="text" required placeholder="e.g. Rava cake with egg, Chilla Pizza, Rajma..." />
               <button id="btn-fetch-dish-ings" class="btn btn-primary btn-sm" type="submit">Check Items</button>
             </form>
           </section>
@@ -344,13 +334,11 @@
           </section>
         </div>
 
-        <!-- AI Loading State -->
         <section id="recipe-loading" class="card center-screen hidden" style="min-height:140px;">
           <div class="spinner"></div>
           <p class="muted small" style="margin:0;">Chef is checking your appliances & calculating macros...</p>
         </section>
 
-        <!-- Generated Recipe Result -->
         <section id="recipe-result-card" class="card recipe-card hidden">
           <div class="section-header">
             <div>
@@ -375,12 +363,21 @@
           </div>
 
           <div class="recipe-section">
-            <h4>Ingredients & Exact Quantities</h4>
+            <h4>Ingredients & Exact Kitchen Measures</h4>
+            <div class="measure-legend">
+              <span>🥣 Katori ≈ 150ml (10 tbsp)</span>
+              <span>🥛 Big Mug ≈ 240ml (16 tbsp)</span>
+              <span>☕ Chai Cup ≈ 120ml (8 tbsp)</span>
+              <span>🥄 1 tbsp = 3 tsp</span>
+            </div>
             <ul id="res-ingredients" class="ing-qty-list"></ul>
           </div>
 
           <div class="recipe-section">
-            <h4>Simple Home-Style Steps</h4>
+            <div class="section-header" style="margin-bottom:6px;">
+              <h4 style="margin:0;">Simple Home-Style Steps</h4>
+              <span class="muted small">Tap dotted words for meaning</span>
+            </div>
             <ol id="res-steps" class="steps-list"></ol>
           </div>
 
@@ -395,7 +392,6 @@
           </div>
         </section>
 
-        <!-- Saved Family Favorites for Active Home -->
         <section class="card">
           <div class="section-header">
             <h3>Saved Family Favorites</h3>
@@ -405,7 +401,6 @@
         </section>
       </main>
 
-      <!-- PROFILE TAB -->
       <main id="tab-profile" class="tab-content hidden">
         <section class="card">
           <h3>My Profile</h3>
@@ -458,7 +453,6 @@
         <button id="btn-signout" class="btn btn-danger-outline" type="button">Sign Out</button>
       </main>
 
-      <!-- Bottom Navigation (3 Tabs) -->
       <nav class="bottom-nav bottom-nav-3">
         <button id="nav-home" class="nav-item active" type="button">
           <span class="nav-icon">🏠</span>
@@ -477,7 +471,6 @@
     </div>
   </div>
 
-  <!-- Modal for New Home / Rename Home -->
   <div id="modal-backdrop" class="modal-backdrop hidden">
     <div class="modal-card">
       <h3 id="modal-title">Create New Home</h3>
@@ -491,8 +484,13 @@
     </div>
   </div>
 
+  <div id="term-popover" class="term-popover hidden" role="dialog" aria-live="polite">
+    <strong id="term-popover-title"></strong>
+    <p id="term-popover-body"></p>
+  </div>
+
   <div id="toast" class="toast hidden"></div>
 
-  <script type="module" src="./app.js?v=4"></script>
+  <script type="module" src="./app.js?v=5"></script>
 </body>
 </html>
